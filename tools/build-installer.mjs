@@ -3,6 +3,7 @@
 //
 //   node tools/build-installer.mjs            build the setup file (not signed)
 //   node tools/build-installer.mjs --sign     build it, and sign every program in it and the setup itself
+//   node tools/build-installer.mjs --sign --check   only say whether the AI program and signing are ready (steps 1 and the signing check); builds nothing
 //
 // What it does, in order:
 //   1. checks that the AI program in src-tauri/runtime/llama is the pinned build (tools/ai-runtime.json; Get AI Runtime.bat fetches it);
@@ -25,7 +26,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The release this build is. Raise it for every release: Check for updates compares it with the newest published tag. */
-export const RELEASE = "0.2.0-alpha.5";
+export const RELEASE = "1.0.0";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const tauriDir = join(root, "src-tauri");
@@ -153,6 +154,11 @@ function main(argv) {
     if (ready.status !== 0) fail("signing is not ready (what is missing is listed above).");
     signConfig = join(signDir, "tauri-sign.json");
     writeFileSync(signConfig, JSON.stringify({ bundle: { windows: { signCommand: { cmd: "python", args: ["-I", signScript, "--description", "OpenExplainer", "%1"] } } } }, null, 1) + "\n");
+  }
+
+  if (argv.includes("--check")) {
+    say(`Check only: the AI program${sign ? " and signing are" : " is"} ready. Nothing was built${sign ? " or signed" : ""}.`);
+    return;
   }
 
   say("2. The capture helper, then the program and the installer.");
