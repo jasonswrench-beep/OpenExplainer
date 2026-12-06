@@ -233,14 +233,23 @@ mod tests {
         assert!(!real_inside.to_string_lossy().starts_with(r"\\?\"), "no \\\\?\\ start: {}", real_inside.display());
         let new_file = real_path(&inside.join("sub").join("Book.openexplainer")).unwrap();
         assert_eq!(new_file, real_inside.join("sub").join("Book.openexplainer"), "what does not exist yet is put back as given");
-        // A junction inside the folder that leads outside it. Windows makes junctions without administrator rights.
+        // A junction inside the folder that leads outside it. Windows makes junctions without administrator rights; a Mac
+        // uses a symbolic link, which is what leads elsewhere there.
         let link = inside.join("link");
-        let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
-        assert!(made.status.success(), "mklink: {}", String::from_utf8_lossy(&made.stdout));
+        #[cfg(windows)]
+        {
+            let made = std::process::Command::new("cmd").args(["/c", "mklink", "/J"]).arg(&link).arg(&outside).output().unwrap();
+            assert!(made.status.success(), "mklink: {}", String::from_utf8_lossy(&made.stdout));
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
         let through = real_path(&link.join("Book.openexplainer")).unwrap();
         assert_eq!(through, real_path(&outside).unwrap().join("Book.openexplainer"), "the junction is followed");
         assert!(!through.starts_with(&real_inside));
+        #[cfg(windows)]
         let _ = std::fs::remove_dir(&link);
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&link);
         let _ = std::fs::remove_dir_all(&base);
     }
 
