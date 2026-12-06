@@ -53,3 +53,31 @@ No project format changed in this round, so there is no migration to try and `do
 - [ ] **The line in your message about PrismQDA** (switch it to the core's `prismqda-stats` tag and drop its own copy) was not done here: this repository has no PrismQDA, and no PrismQDA folder is on this PC. It belongs to the PrismQDA session.
 - [ ] **`CLAUDE.md` changed** in three places so it says what is now true: OpenExplainer builds on the shared core by tag (it used to say it ships nothing from OpenStage), the helper depends on the core's capture crates, and a third small Rust part keeps your AI keys (`keys.rs`, named in the AI plan you confirmed on 2026-10-21). Please read them.
 - [ ] **A real run of the whole program.** The new windows were checked by tests and a type check and the front end builds, and the installed alpha 5 was then run by script on 2026-11-16 (the smoke test, rewritten to use the menus: 38 checks passed and the AI model step was skipped because the model is not downloaded; the MCP check: 29 passed; a menu check opened Import a recording's menu item, Send a guide to Studio and AI help, My own key, and Escape closed each). No person has used it yet: open it once and look at **Insert**, **File** and AI help. If **Help, About** shows alpha 4, the install I made went into the Claude app's private AppData store: run the setup yourself.
+
+## The Mac version (added 2026-12-06)
+
+The Mac version is built and checked on a GitHub Mac (`.github/workflows/mac.yml`): the tests pass there, the capture helper
+answers, and the AI program starts from inside the app. **Nothing has run on a real Mac yet.** It needs an Apple silicon Mac with
+macOS 14 or later. On the Mac it is called OpenStage Capture. Tick a line when done and write what you saw.
+
+- [ ] **Install.** Open the .dmg, drag OpenStage Capture to Applications, open it. It should open with no "unknown developer" warning.
+- [ ] **The permission to record the screen.** Capture a window. The Mac should ask; turn on OpenStage Capture under System
+  Settings, Privacy and Security, Screen and System Audio Recording, then quit and reopen it. Check the app's message says the same.
+- [ ] **Capture a window**, including one partly covered by another window: the picture should show the whole window, not what
+  covers it. Try **Bring the window to the front first** too, and say whether its title bar looked active.
+- [ ] **Capture a rectangle** that OpenStage Capture's own window overlaps: the app must not be in the picture.
+- [ ] **Click by click.** The Mac should ask for Accessibility (System Settings, Privacy and Security, Accessibility). Then click a
+  few named buttons and a menu in a plain program (TextEdit's Format menu is a good one), one text box and a password box, and one
+  double-click. Check each step's name, that the password box gives no text, that the double-click is one step, and say whether the
+  pictures come a moment too late (a menu already open). Say also whether the Mac asked for **Input Monitoring**.
+- [ ] **A Retina screen and a second screen** if you have one: click circles and rectangles line up with what was clicked.
+- [ ] **The built-in AI**: download the model, then ask it something. Say roughly how long an answer took. Quit the app and check in
+  Activity Monitor that no `llama-server` is left running.
+- [ ] **Your own AI key**: save one, quit, reopen: it should still be there, with no Keychain question from a signed build.
+- [ ] **Open a project by double-clicking** its `.openexplainer` file in the Finder, with the app closed and with it open.
+- [ ] **Help, Check for updates** gives an answer, and the release page opens in your browser.
+- [ ] **Import a recording** made by OpenStage Recorder on the Mac.
+- [ ] **VoiceOver**: move through the main window, a capture and the export dialog.
+
+Known gaps on the Mac, not faults: **PDF export is not in the Mac version yet** (the app says so; use Word export, then save as
+PDF from Word or Pages). A project opened from the Finder while the app is already open is not shown until the app is reopened.
