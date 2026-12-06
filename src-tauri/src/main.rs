@@ -21,12 +21,14 @@ fn main() {
         .setup(|app| {
             // Pictures a capture made but nobody collected (a run that was stopped) are cleared out after an hour.
             capture::sweep_old_pictures(&capture::capture_folder(), std::time::Duration::from_secs(3600));
+            // A copy of the model's program left running by a run that crashed is ended (on a Mac; on Windows a job already ended it).
+            llama::stop_leftovers(app.handle());
             if mcp::requested() {
                 // `--mcp`: an AI assistant talks to the app over standard input and output, and nobody sees a window.
                 mcp::start(app)?;
             } else {
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
-                    .title("OpenExplainer")
+                    .title(config::APP_NAME)
                     .inner_size(1200.0, 800.0)
                     .min_inner_size(800.0, 600.0)
                     .build()?;
@@ -80,11 +82,13 @@ fn main() {
             updates::open_release_page
         ])
         .build(tauri::generate_context!())
-        .expect("OpenExplainer could not start.")
-        .run(|app, event| {
+        .unwrap_or_else(|e| panic!("{} could not start: {e:?}", config::APP_NAME))
+        .run(|app, event| match event {
             // The model's program goes when OpenExplainer does (a Windows job makes sure of it even if this never runs).
-            if let tauri::RunEvent::Exit = event {
-                llama::stop_all(app);
-            }
+            tauri::RunEvent::Exit => llama::stop_all(app),
+            // On a Mac a project file opened from the Finder arrives as a message to the running app, not among the program's arguments.
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Opened { urls } => launch::opened(urls),
+            _ => {}
         });
 }

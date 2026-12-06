@@ -17,13 +17,16 @@ png = "0.18"
 # The shared core's capture crates (C1, the capture format), taken by tag as CORE-NOTES.md says: reading a recording's
 # folder and its click log, and cutting a picture out of its video. Apache 2.0, from jasonswrench-beep/openstage-core.
 # Nothing of them is copied here, and a fix to them is made in the core first and arrives with a new tag.
-openstage-capture-project = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.1.0" }
+openstage-capture-project = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.2.0" }
+
+# The pictures of a recording's video, from the same core tag: Media Foundation and Windows' own text drawing on Windows,
+# AVFoundation and Core Text on a Mac (the crate keeps its Windows name but has a Mac side from capture-v0.2.0).
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+openstage-capture-windows = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.2.0" }
+openstage-capture-render = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.2.0" }
 
 # Only built on Windows. Microsoft's own Rust bindings, MIT OR Apache-2.0.
 [target.'cfg(windows)'.dependencies]
-# The pictures of a recording's video (Media Foundation), from the same core tag.
-openstage-capture-windows = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.1.0" }
-openstage-capture-render = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "capture-v0.1.0" }
 windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
@@ -38,6 +41,18 @@ windows = { version = "0.62", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# Only built on a Mac (Apple silicon, macOS 14 or later). Apple's own frameworks reached through the objc2 bindings, the same
+# crates and versions the core's Mac side uses, each Zlib OR Apache-2.0 OR MIT; libc is MIT OR Apache-2.0.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+block2 = "0.6"
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-application-services = "0.3"
 
 [profile.release]
 lto = "thin"

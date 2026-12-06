@@ -70,9 +70,16 @@ Libraries used by the capture helper (capture-helper/), each under a permissive 
 
 - openstage-capture-project, openstage-capture-render, openstage-capture-windows (and openstage-capture, openstage-capture-protocol, which they use),
   the shared core's capture crates, Apache License 2.0, Copyright 2026 Jason S. Wrench, the same owner. They are used, not copied: the helper's
-  Cargo.toml names the core's tag `capture-v0.1.0` (https://github.com/jasonswrench-beep/openstage-core), and they read a recording made by
+  Cargo.toml names the core's tag `capture-v0.2.0` (https://github.com/jasonswrench-beep/openstage-core), and they read a recording made by
   OpenStage Recorder or OpenStage Author and cut a picture out of its video (capture-helper/src/recording.rs). With them come thiserror,
   crc32fast and time (MIT OR Apache-2.0).
+
+- On a Mac only (capture-helper/src/mac_api.rs, mac_watch.rs), the same objc2 family, at the same versions, that the core's capture crates use
+  on a Mac, to reach Apple's own ScreenCaptureKit, Core Graphics, Core Foundation and Accessibility: objc2, objc2-foundation, block2 and
+  objc2-encode (MIT); objc2-core-foundation, objc2-core-graphics, objc2-screen-capture-kit, objc2-application-services and dispatch2
+  (Zlib OR Apache-2.0 OR MIT); libc and bitflags (MIT OR Apache-2.0). https://github.com/madsmtm/objc2. The core's own Mac side brings in
+  more crates of the same family and licence (objc2-av-foundation, objc2-core-media, objc2-core-video, objc2-core-text, objc2-image-io and
+  the ones they use).
 
 Each of these brings in smaller libraries of its own (35 Rust crates in all, before the core's crates). One of them, unicode-ident, also
 carries the Unicode licence for its data tables, which is permissive. "Check Licences.bat" reads the licence of
@@ -106,6 +113,19 @@ files, mtmd.dll, libomp.dll), with these licence texts, which are copied beside 
 - LLVM OpenMP runtime (libomp.dll), Apache License v2.0 with LLVM Exceptions (LICENSE-LLVM-OpenMP, from the official zip)
 - Also built into llama-server, as llama.cpp's own README lists: cpp-httplib (Yuji Hirose, MIT), stb (Sean Barrett and others, public domain), miniaudio (David Reid, public domain), subprocess.h (public domain),
   and small hashing code (public domain and BSD). None of it is GPL, AGPL or LGPL. The read-through is in docs/local-ai-plan.md section 5.2.
+
+The Mac version (OpenStage Capture for Apple silicon) carries the same build of llama.cpp's llama-server, b12359, from its official macOS arm64 archive
+llama-b12359-bin-macos-arm64.tar.gz (16,907,811 bytes, SHA-256 82b00abc740160e1b9980e6cc79c117345fa34af058c80e6c0a69aa8ddccde75, pinned in tools/ai-runtime.json;
+"get-ai-runtime.mjs --mac-arm64" puts it in src-tauri/runtime/llama-mac, which is not kept in git). Only llama-server and the libraries it loads are kept:
+libllama-server-impl.dylib, libllama, libllama-common, libmtmd, libggml, libggml-base, libggml-cpu, libggml-blas, libggml-metal and libggml-rpc (each .1.dylib). They are llama.cpp and ggml
+(MIT, with the same licence texts as above); this build has no libomp. Apple's Metal and Accelerate, which they use, are part of macOS.
+
+Libraries used by the app's shell (src-tauri/) on a Mac only, for the same jobs the windows crate does on Windows, each under a permissive licence:
+
+- libc (free disk space and memory, the model program's process group, which program listens on its port), MIT OR Apache-2.0. Already part of Tauri's own dependencies. https://github.com/rust-lang/libc
+- security-framework and security-framework-sys (the author's own AI service keys in the macOS Keychain), MIT OR Apache-2.0. https://github.com/kornelski/rust-security-framework
+- objc2, objc2-foundation and block2 (the one request of Check for updates, with the Mac's own NSURLSession), MIT. Already part of Tauri's own dependencies on a Mac,
+  and the same family the shared core uses. https://github.com/madsmtm/objc2
 
 No Linux code is used. This program is built for Windows only (x64 and ARM64). Cargo.lock in src-tauri/ also lists the libraries Tauri uses on Linux (GTK, glib, WebKitGTK and the crates around them),
 because a lock file covers every system Tauri supports. None of them is built, linked or shipped here. Checked on 2026-11-17: "cargo tree" for the x64 and ARM64 Windows targets finds none of them, the capture

@@ -36,7 +36,7 @@ export interface CaptureResult {
   path: string;
   width: number;
   height: number;
-  method: "print-window" | "screen-copy";
+  method: "print-window" | "screen-copy" | "screen-capture-kit";
   note: string;
   scale_percent: number;
   elapsed_ms: number;

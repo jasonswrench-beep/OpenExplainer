@@ -181,12 +181,36 @@ fn total_memory_bytes() -> Result<u64, String> {
     Ok(status.ullTotalPhys)
 }
 
-#[cfg(not(windows))]
+/// Free space, in bytes, on the disk that holds `folder` (what this user may use): statvfs's blocks free to users times the block size.
+#[cfg(target_os = "macos")]
+fn free_disk_bytes(folder: &Path) -> Result<u64, String> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(folder.as_os_str().as_bytes()).map_err(|_| "The free space on the disk could not be read.".to_string())?;
+    let mut info: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut info) } != 0 {
+        return Err(format!("The free space on the disk could not be read: {}", std::io::Error::last_os_error()));
+    }
+    Ok(info.f_bavail as u64 * info.f_frsize as u64)
+}
+
+/// The memory this Mac has, in bytes (sysctl hw.memsize).
+#[cfg(target_os = "macos")]
+fn total_memory_bytes() -> Result<u64, String> {
+    let mut bytes = 0u64;
+    let mut size = std::mem::size_of::<u64>();
+    let found = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), &mut bytes as *mut u64 as *mut std::ffi::c_void, &mut size, std::ptr::null_mut(), 0) };
+    if found != 0 || size != std::mem::size_of::<u64>() {
+        return Err(format!("This Mac's memory could not be read: {}", std::io::Error::last_os_error()));
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn free_disk_bytes(_folder: &Path) -> Result<u64, String> {
     Err("Free disk space can only be read on Windows.".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn total_memory_bytes() -> Result<u64, String> {
     Err("The PC's memory can only be read on Windows.".into())
 }
@@ -342,7 +366,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn this_pc_reports_some_space_and_memory() {
         let folder = scratch("facts");

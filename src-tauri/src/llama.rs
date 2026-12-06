@@ -8,8 +8,14 @@
 //! file only does what needs the shell: find the program, start it hidden, wait until it answers, stop it.
 //!
 //! The program is looked for beside OpenExplainer (the installer puts it in a `llama` folder; `Get AI Runtime.bat` puts it in `src-tauri/runtime/llama` for a development build).
+//!
+//! On a Mac there are no jobs. The program is started as the first of a process group of its own, and the whole group is ended when it is stopped and when
+//! OpenStage Capture quits. If OpenStage Capture was ended without quitting (it crashed or was force quit), the program's number was written down in the app's
+//! data folder, and the next start of OpenStage Capture ends that leftover copy, after checking with macOS that the number is still that program
+//! (`stop_leftovers`). macOS is asked which program listens on the port through libproc, or `lsof` if that cannot tell. The program and its libraries are in
+//! `Contents/Resources/llama` inside the app (`get-ai-runtime.mjs --mac-arm64` puts them in `src-tauri/runtime/llama-mac` for a development build).
 
-use crate::config::data_folder;
+use crate::config::{data_folder, APP_NAME};
 use crate::models::model_path;
 use serde_json::{json, Value};
 use std::fs::File;
@@ -37,7 +43,12 @@ struct Running {
     file: String,
 }
 
-/// The folder that holds `llama-server.exe`, looking in the places it can be.
+/// The program's file name: `llama-server.exe` on Windows, `llama-server` on a Mac.
+fn server_file() -> String {
+    format!("llama-server{}", std::env::consts::EXE_SUFFIX)
+}
+
+/// The folder that holds `llama-server`, looking in the places it can be.
 fn find_runtime(app: &AppHandle) -> Result<PathBuf, String> {
     let mut places: Vec<PathBuf> = Vec::new();
     if cfg!(debug_assertions) {
@@ -54,12 +65,15 @@ fn find_runtime(app: &AppHandle) -> Result<PathBuf, String> {
         }
     }
     if cfg!(debug_assertions) {
-        places.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime").join("llama"));
+        // On a Mac the program is fetched into a folder of its own, so the Windows files beside it are left alone.
+        let folder = if cfg!(target_os = "macos") { "llama-mac" } else { "llama" };
+        places.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime").join(folder));
     }
+    let file = server_file();
     places
         .into_iter()
-        .find(|p| p.join("llama-server.exe").is_file())
-        .ok_or_else(|| "The program that runs the model (llama-server.exe) was not found beside OpenExplainer. Reinstalling OpenExplainer puts it back.".to_string())
+        .find(|p| p.join(&file).is_file())
+        .ok_or_else(|| format!("The program that runs the model ({file}) was not found beside {APP_NAME}. Reinstalling {APP_NAME} puts it back."))
 }
 
 /// A password that is safe to put on a command line: letters and digits, long enough to be hard to guess.
@@ -138,7 +152,17 @@ fn listeners(port: u16) -> Vec<u32> {
     }
 }
 
-#[cfg(not(windows))]
+/// The programs listening on `port` on this Mac (on 127.0.0.1, or on every address), by process number. macOS's libproc is asked first; if it cannot tell,
+/// `lsof` is. Either one only sees this user's programs, which are the ones that could have taken the port before the model's program.
+#[cfg(target_os = "macos")]
+fn listeners(port: u16) -> Vec<u32> {
+    match mac::libproc_listeners(port) {
+        Some(found) if !found.is_empty() => found,
+        _ => mac::lsof_listeners(port),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn listeners(_port: u16) -> Vec<u32> {
     Vec::new()
 }
@@ -165,7 +189,12 @@ fn parent_of(pid: u32) -> Option<u32> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn parent_of(pid: u32) -> Option<u32> {
+    mac::parent_of(pid)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn parent_of(_pid: u32) -> Option<u32> {
     None
 }
@@ -174,7 +203,7 @@ fn parent_of(_pid: u32) -> Option<u32> {
 /// work to a server it starts.) While `pid` is running its number cannot be given to another process, so this cannot be fooled by a reused number.
 /// On a system where this cannot be asked, it is taken as yes.
 fn only_listener(port: u16, pid: u32) -> bool {
-    if cfg!(not(windows)) {
+    if cfg!(not(any(windows, target_os = "macos"))) {
         return true;
     }
     let found = listeners(port);
@@ -230,14 +259,36 @@ fn tie_to_this_program(child: &Child) {
 #[cfg(not(windows))]
 fn tie_to_this_program(_child: &Child) {}
 
+/// Ends a program this file started, and waits for it so nothing is left behind. On a Mac the whole process group goes, so anything it started goes with it.
+fn end(child: &mut Child) {
+    #[cfg(target_os = "macos")]
+    mac::end_group(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 /// Ends the program if it is running.
 pub fn stop_all(app: &AppHandle) {
     let state = app.state::<RuntimeState>();
     let taken = state.inner.lock().ok().and_then(|mut g| g.take());
     if let Some(mut running) = taken {
-        let _ = running.child.kill();
-        let _ = running.child.wait();
+        end(&mut running.child);
+        #[cfg(target_os = "macos")]
+        if let Ok(folder) = data_folder(app) {
+            mac::forget(&folder);
+        }
     }
+}
+
+/// Ends a copy of the model's program left running by an earlier run of the app that did not quit properly (on a Mac; on Windows the job already ended it).
+/// Called when the app starts. A copy that belongs to another app that is still running is left alone.
+pub fn stop_leftovers(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Ok(folder) = data_folder(app) {
+        mac::stop_leftovers(&folder);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 /// Starts the model's program if it is not already running with this model, waits until it answers, and says where it is. `api_key` is the password for this run (the TypeScript makes it).
@@ -255,8 +306,7 @@ pub async fn ai_runtime_start(app: AppHandle, state: State<'_, RuntimeState>, fi
             if running.file == file && matches!(running.child.try_wait(), Ok(None)) {
                 return Ok(json!({ "port": running.port, "apiKey": running.api_key }));
             }
-            let _ = running.child.kill();
-            let _ = running.child.wait();
+            end(&mut running.child);
             *guard = None;
         }
     }
@@ -267,16 +317,23 @@ pub async fn ai_runtime_start(app: AppHandle, state: State<'_, RuntimeState>, fi
         let log = File::create(&log_path).map_err(|e| format!("The model program's log could not be made: {e}"))?;
         let log_again = log.try_clone().map_err(|e| format!("The model program's log could not be made: {e}"))?;
         let port = free_port()?;
-        let mut command = Command::new(program.join("llama-server.exe"));
+        let mut command = Command::new(program.join(server_file()));
         command.args(arguments(&model, port, context, threads)).envs(environment(&api_key)).current_dir(&program).stdin(Stdio::null()).stdout(Stdio::from(log)).stderr(Stdio::from(log_again));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: nothing appears on screen.
         }
+        #[cfg(target_os = "macos")]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0); // a group of its own, so it and anything it starts can be ended together
+        }
         let child = command.spawn().map_err(|e| format!("The model's program could not be started: {e}"))?;
         let pid = child.id();
         tie_to_this_program(&child);
+        #[cfg(target_os = "macos")]
+        mac::record(&data_folder(&app)?, pid, &program.join(server_file()));
         {
             let mut guard = state.inner.lock().map_err(|_| "The model's program could not be checked.".to_string())?;
             *guard = Some(Running { child, port, api_key: api_key.clone(), file: file.clone() });
@@ -341,6 +398,211 @@ pub fn ai_runtime_status(state: State<'_, RuntimeState>) -> Value {
     }
 }
 
+/// What needs macOS itself: the process group, which program listens on a port, a program's parent, and the note of the running program that lets a
+/// leftover copy be found after a crash.
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    use std::path::{Path, PathBuf};
+
+    /// Ends every process in the group led by `pid` (the model's program was started as the first of a group of its own, so its number is the group's).
+    /// While the program has not been waited for, its number cannot be reused, so this never reaches another program.
+    pub fn end_group(pid: u32) {
+        let Ok(pid) = i32::try_from(pid) else { return };
+        if pid > 1 {
+            unsafe {
+                libc::killpg(pid, libc::SIGKILL);
+            }
+        }
+    }
+
+    /// The full path of the program running as process `pid`, from macOS (`proc_pidpath`), or None if there is no such process or it cannot be read.
+    pub fn program_of(pid: u32) -> Option<PathBuf> {
+        let pid = i32::try_from(pid).ok().filter(|p| *p > 0)?;
+        let mut buffer = vec![0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+        let n = unsafe { libc::proc_pidpath(pid, buffer.as_mut_ptr() as *mut c_void, buffer.len() as u32) };
+        if n <= 0 {
+            return None;
+        }
+        buffer.truncate(n as usize);
+        use std::os::unix::ffi::OsStringExt;
+        Some(PathBuf::from(std::ffi::OsString::from_vec(buffer)))
+    }
+
+    /// The parent of process `pid`, from macOS (`proc_pidinfo`, PROC_PIDTBSDINFO).
+    pub fn parent_of(pid: u32) -> Option<u32> {
+        let pid = i32::try_from(pid).ok().filter(|p| *p > 0)?;
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+        let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, &mut info as *mut _ as *mut c_void, size) };
+        (n == size).then_some(info.pbi_ppid)
+    }
+
+    // ---- Which program listens on a port ----------------------------------------------------------------------------------------------
+    // libproc's `struct socket_fdinfo` (sys/proc_info.h) is not in the libc crate, so the few fields needed are read at their places in it. The kernel
+    // says how many bytes it wrote; anything but the size below means the layout is not the one expected, and `lsof` is asked instead.
+
+    /// PROC_PIDFDSOCKETINFO, and sizeof(struct socket_fdinfo) on 64-bit macOS.
+    const PROC_PIDFDSOCKETINFO: i32 = 3;
+    const SOCKET_FDINFO_SIZE: usize = 792;
+    /// Where the fields are in struct socket_fdinfo: proc_fileinfo (24 bytes), then socket_info, whose protocol part starts 240 bytes in.
+    const AT_FAMILY: usize = 24 + 160;
+    const AT_KIND: usize = 24 + 232;
+    const AT_PROTO: usize = 24 + 240;
+    /// Within the protocol part (struct tcp_sockinfo, which starts with struct in_sockinfo of 80 bytes).
+    const AT_LPORT: usize = AT_PROTO + 4;
+    const AT_LADDR: usize = AT_PROTO + 48;
+    const AT_TCP_STATE: usize = AT_PROTO + 80;
+    const SOCKINFO_TCP: i32 = 2;
+    const TSI_S_LISTEN: i32 = 1;
+    const AF_INET: i32 = 2;
+    const AF_INET6: i32 = 30;
+
+    fn int_at(bytes: &[u8], at: usize) -> i32 {
+        i32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap())
+    }
+
+    /// Is this socket (the bytes of a struct socket_fdinfo) listening for TCP on `port`, on 127.0.0.1 or every address? Kept apart so it can be tested.
+    pub fn listens_on(bytes: &[u8], port: u16) -> bool {
+        if bytes.len() != SOCKET_FDINFO_SIZE || int_at(bytes, AT_KIND) != SOCKINFO_TCP || int_at(bytes, AT_TCP_STATE) != TSI_S_LISTEN {
+            return false;
+        }
+        if u16::from_be(int_at(bytes, AT_LPORT) as u16) != port {
+            return false;
+        }
+        let address = &bytes[AT_LADDR..AT_LADDR + 16];
+        match int_at(bytes, AT_FAMILY) {
+            // struct in4in6_addr: twelve bytes of padding, then the IPv4 address.
+            AF_INET => matches!(address[12..16], [127, 0, 0, 1] | [0, 0, 0, 0]),
+            // :: (every address, which also takes 127.0.0.1 unless the socket says otherwise), ::1, or ::ffff:127.0.0.1.
+            AF_INET6 => {
+                let ip = std::net::Ipv6Addr::from(<[u8; 16]>::try_from(address).unwrap());
+                ip.is_unspecified() || ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback())
+            }
+            _ => false,
+        }
+    }
+
+    /// Every process this user may look at that listens on `port`, from libproc. None when libproc's answers are not in the expected form.
+    pub fn libproc_listeners(port: u16) -> Option<Vec<u32>> {
+        let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+        if count <= 0 {
+            return None;
+        }
+        let mut pids = vec![0i32; count as usize + 64];
+        let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr() as *mut c_void, (pids.len() * 4) as i32) };
+        if n <= 0 {
+            return None;
+        }
+        pids.truncate(n as usize);
+        let mut found = Vec::new();
+        let mut understood = false;
+        let fd_size = std::mem::size_of::<libc::proc_fdinfo>();
+        for pid in pids.into_iter().filter(|p| *p > 0) {
+            let needed = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, std::ptr::null_mut(), 0) };
+            if needed <= 0 {
+                continue; // another user's program, or one that has just ended
+            }
+            let mut fds: Vec<libc::proc_fdinfo> = Vec::with_capacity(needed as usize / fd_size + 16);
+            let room = (fds.capacity() * fd_size) as i32;
+            let got = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDLISTFDS, 0, fds.as_mut_ptr() as *mut c_void, room) };
+            if got <= 0 {
+                continue;
+            }
+            unsafe { fds.set_len(got as usize / fd_size) };
+            for fd in fds.iter().filter(|f| f.proc_fdtype == libc::PROX_FDTYPE_SOCKET as u32) {
+                let mut info = vec![0u8; SOCKET_FDINFO_SIZE];
+                let wrote = unsafe { libc::proc_pidfdinfo(pid, fd.proc_fd, PROC_PIDFDSOCKETINFO, info.as_mut_ptr() as *mut c_void, info.len() as i32) };
+                if wrote as usize != SOCKET_FDINFO_SIZE {
+                    continue;
+                }
+                understood = true;
+                if listens_on(&info, port) && !found.contains(&(pid as u32)) {
+                    found.push(pid as u32);
+                }
+            }
+        }
+        understood.then_some(found)
+    }
+
+    /// The same, from `lsof` (part of macOS): every TCP socket listening on `port`, on any address.
+    pub fn lsof_listeners(port: u16) -> Vec<u32> {
+        let Ok(out) = std::process::Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-a", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-Fp"])
+            .stdin(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .output()
+        else {
+            return Vec::new();
+        };
+        String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.strip_prefix('p')).filter_map(|p| p.trim().parse().ok()).collect()
+    }
+
+    // ---- A leftover copy from a run that did not quit properly -------------------------------------------------------------------------
+    // While the model's program runs, a small note in the data folder says which app started it and which program it is:
+    // `llama-server-<app's process number>.pid`, holding the app's number and path and the program's number and path.
+
+    const NOTE_START: &str = "llama-server-";
+    const NOTE_END: &str = ".pid";
+
+    fn note_path(folder: &Path, app_pid: u32) -> PathBuf {
+        folder.join(format!("{NOTE_START}{app_pid}{NOTE_END}"))
+    }
+
+    fn real(path: &Path) -> PathBuf {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    }
+
+    /// Writes the note for the program just started.
+    pub fn record(folder: &Path, server_pid: u32, server: &Path) {
+        let app = std::env::current_exe().map(|p| real(&p)).unwrap_or_default();
+        let note = serde_json::json!({ "app": std::process::id(), "appPath": app, "server": server_pid, "serverPath": real(server) });
+        let _ = std::fs::create_dir_all(folder);
+        let _ = std::fs::write(note_path(folder, std::process::id()), note.to_string());
+    }
+
+    /// Removes this app's note, once its program has been ended.
+    pub fn forget(folder: &Path) {
+        let _ = std::fs::remove_file(note_path(folder, std::process::id()));
+    }
+
+    /// Is process `pid` running the program at `path`?
+    fn runs(pid: u32, path: &Path) -> bool {
+        !path.as_os_str().is_empty() && program_of(pid).is_some_and(|p| real(&p) == real(path))
+    }
+
+    /// Reads every note. For each whose app is no longer running (its number is gone, or now belongs to another program), the model's program it names is
+    /// ended if that number still runs that very program, and the note is removed. A note of an app that is still running (this one, or a second copy of the
+    /// app, such as the one an assistant starts with --mcp) is left alone.
+    pub fn stop_leftovers(folder: &Path) {
+        let Ok(entries) = std::fs::read_dir(folder) else { return };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.starts_with(NOTE_START) && name.ends_with(NOTE_END)) {
+                continue;
+            }
+            let note: serde_json::Value = std::fs::read_to_string(entry.path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+            let number = |key: &str| note[key].as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(0);
+            let path = |key: &str| PathBuf::from(note[key].as_str().unwrap_or(""));
+            let (app, server) = (number("app"), number("server"));
+            if app != 0 && runs(app, &path("appPath")) {
+                continue;
+            }
+            if server > 1 && runs(server, &path("serverPath")) {
+                let group = unsafe { libc::getpgid(server as i32) };
+                unsafe {
+                    if group == server as i32 {
+                        libc::killpg(group, libc::SIGKILL);
+                    } else {
+                        libc::kill(server as i32, libc::SIGKILL);
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +660,7 @@ mod tests {
         server.join().unwrap();
     }
 
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn windows_says_which_program_listens_on_a_port() {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -409,6 +672,34 @@ mod tests {
         assert!(only_listener(port, parent), "a listener the started program started itself");
         drop(listener);
         assert!(!only_listener(port, std::process::id()), "nobody listens on it any more");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_leftover_program_is_ended_only_when_its_app_is_gone_and_the_number_is_still_that_program() {
+        use std::os::unix::process::CommandExt;
+        let folder = std::env::temp_dir().join(format!("oe-llama-leftover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        // A stand-in for the model's program, in a group of its own as the real one is started.
+        let mut child = Command::new("/bin/sleep").arg("30").process_group(0).spawn().unwrap();
+        let sleep = std::path::Path::new("/bin/sleep");
+        // Its app is this test, which is still running: it is left alone.
+        mac::record(&folder, child.id(), sleep);
+        mac::stop_leftovers(&folder);
+        assert!(matches!(child.try_wait(), Ok(None)), "the program of a running app is not touched");
+        // A note from an app that is gone (process number 0 is never an app) whose number now runs another program: the note goes, the program stays.
+        std::fs::write(folder.join("llama-server-1.pid"), serde_json::json!({ "app": 0, "appPath": "/nowhere", "server": child.id(), "serverPath": "/bin/cat" }).to_string()).unwrap();
+        mac::stop_leftovers(&folder);
+        assert!(matches!(child.try_wait(), Ok(None)), "a number that now runs another program is not ended");
+        assert!(!folder.join("llama-server-1.pid").exists());
+        // The same, but the number still runs the program named: it is ended.
+        std::fs::write(folder.join("llama-server-1.pid"), serde_json::json!({ "app": 0, "appPath": "/nowhere", "server": child.id(), "serverPath": "/bin/sleep" }).to_string()).unwrap();
+        mac::stop_leftovers(&folder);
+        let ended = child.wait().unwrap();
+        assert!(!ended.success(), "the leftover was ended");
+        mac::forget(&folder);
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

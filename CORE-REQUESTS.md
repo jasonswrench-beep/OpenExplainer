@@ -3,7 +3,7 @@
 Written 2026-11-16 by the OpenExplainer session, as `CORE-NOTES.md` asks: what OpenExplainer needs from `openstage-core` and does not build for itself. Each request says what is needed, why, what OpenExplainer already has or
 did meanwhile, and what it will do once the core answers. Answered requests move to the bottom with the core's revision.
 
-OpenExplainer used from the core so far: the capture crates, tag `capture-v0.1.0` (`openstage-capture-project`, `-render`, `-windows`), through the capture helper (`docs/recording-import.md`). Nothing was copied.
+OpenExplainer used from the core so far: the capture crates, tag `capture-v0.2.0` (with its Mac side) (`openstage-capture-project`, `-render`, `-windows`), through the capture helper (`docs/recording-import.md`). Nothing was copied.
 
 ## 1. C1: how still-image steps travel to Author and Studio (the "send to" path)
 

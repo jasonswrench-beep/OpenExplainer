@@ -30,8 +30,10 @@ pub mod code {
     pub const WINDOW_GONE: &str = "window-gone";
     pub const HIDDEN: &str = "hidden";
     pub const MINIMIZED: &str = "minimized";
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows build says this
     pub const OTHER_DESKTOP: &str = "other-desktop";
     pub const OWN_WINDOW: &str = "own-window";
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows build says this
     pub const COVERED: &str = "covered";
     pub const OFF_SCREEN: &str = "off-screen";
     pub const BLANK: &str = "blank";
@@ -40,6 +42,9 @@ pub mod code {
     pub const WRITE_FAILED: &str = "write-failed";
     pub const HELPER_CRASHED: &str = "helper-crashed";
     pub const BUSY: &str = "busy";
+    /// The Mac has not given OpenStage Capture a permission it needs (Screen Recording, or Accessibility for clicks).
+    #[allow(dead_code)] // only the Mac build says this
+    pub const NOT_ALLOWED: &str = "not-allowed";
 }
 
 /// One request line: `{"id": 1, "command": "list-windows"}`. The `id` is handed back unchanged.

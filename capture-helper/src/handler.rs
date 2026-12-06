@@ -104,6 +104,12 @@ fn run(request: Request, id: &Value) -> Result<Value, CaptureError> {
 mod tests {
     use super::*;
 
+    /// A request line with its Windows full paths (`C:\\...` in the JSON) written as full paths of the system the tests run on,
+    /// so the same requests are tried on a Mac too. Unchanged on Windows.
+    fn here(line: &str) -> String {
+        if cfg!(windows) { line.to_string() } else { line.replace(r"C:\\", "/").replace(r"\\", "/") }
+    }
+
     #[test]
     fn ping_answers_with_the_helper_name_and_the_commands() {
         let reply = handle_line(r#"{"id": 1, "command": "ping"}"#);
@@ -133,7 +139,7 @@ mod tests {
 
     #[test]
     fn a_region_with_no_size_is_refused_before_anything_is_captured() {
-        let reply = handle_line(r#"{"id": 6, "command": "capture-region", "x": 0, "y": 0, "width": 0, "height": 50, "out": "C:\\pictures\\r.png"}"#);
+        let reply = handle_line(&here(r#"{"id": 6, "command": "capture-region", "x": 0, "y": 0, "width": 0, "height": 50, "out": "C:\\pictures\\r.png"}"#));
         assert!(!reply.ok);
         let error = reply.error.unwrap();
         assert_eq!(error.code, code::BAD_REQUEST);
@@ -146,7 +152,7 @@ mod tests {
         assert!(a.error.unwrap().message.contains("full path of a .png picture"));
         let b = handle_line(r#"{"id":2,"command":"crop-picture","source":"C:\\a.png","x":0,"y":0,"width":1,"height":1,"out":"b.png"}"#);
         assert!(b.error.unwrap().message.contains("full path"));
-        let c = handle_line(r#"{"id":3,"command":"crop-picture","source":"C:\\no\\such\\folder\\a.png","x":0,"y":0,"width":1,"height":1,"out":"C:\\b.png"}"#);
+        let c = handle_line(&here(r#"{"id":3,"command":"crop-picture","source":"C:\\no\\such\\folder\\a.png","x":0,"y":0,"width":1,"height":1,"out":"C:\\b.png"}"#));
         assert!(c.error.unwrap().message.contains("could not be opened"));
     }
 

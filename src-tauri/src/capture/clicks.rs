@@ -173,7 +173,7 @@ fn session_to_json(end: SessionEnd) -> Value {
 
 fn open_click_bar(app: &AppHandle) -> Result<WebviewWindow, String> {
     let mut builder = WebviewWindowBuilder::new(app, CLICK_BAR_LABEL, WebviewUrl::App("click-bar.html".into()))
-        .title("OpenExplainer is capturing clicks")
+        .title(format!("{} is capturing clicks", crate::config::APP_NAME))
         .inner_size(CLICK_BAR_WIDTH, CLICK_BAR_HEIGHT)
         .resizable(false)
         .minimizable(false)
@@ -270,8 +270,11 @@ mod tests {
         command
     }
 
+    #[cfg(windows)]
     const READY: &str = r#"[Console]::Out.WriteLine('{"id":1,"ok":true,"result":{"watching":true}}');"#;
+    #[cfg(windows)]
     const CLICK_1: &str = r#"[Console]::Out.WriteLine('{"event":"click","watch":1,"n":1,"path":"C:\\t\\a.png","width":10,"height":10,"click":{"x":1,"y":2,"button":"left"},"held_ms":40}');"#;
+    #[cfg(windows)]
     const CLICK_2: &str = r#"[Console]::Out.WriteLine('{"event":"click","watch":1,"n":2,"path":"C:\\t\\b.png","width":10,"height":10,"click":{"x":3,"y":4,"button":"right"},"held_ms":41}');"#;
 
     #[cfg(windows)]

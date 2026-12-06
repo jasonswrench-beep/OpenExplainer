@@ -105,6 +105,7 @@ pub fn check_region(x: i32, y: i32, width: i32, height: i32) -> Result<Rect, Cap
 /// Windows 10 and 11 draw invisible resize borders round most windows, so a window's full rectangle is a
 /// little bigger than what a person sees. This is the part to keep: the visible rectangle, measured from
 /// the corner of the full one. Anything outside the full rectangle is ignored.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn visible_part(full: Rect, visible: Rect) -> Rect {
     let left = visible.left.max(full.left) - full.left;
     let top = visible.top.max(full.top) - full.top;
@@ -118,6 +119,7 @@ pub fn visible_part(full: Rect, visible: Rect) -> Rect {
 }
 
 /// Cuts a rectangle out of a 4-bytes-per-pixel picture. `None` if the cut-out does not fit inside it.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn crop_bgra(src: &[u8], src_width: u32, src_height: u32, part: Rect) -> Option<Vec<u8>> {
     if part.is_empty() || part.left < 0 || part.top < 0 || part.right > src_width as i32 || part.bottom > src_height as i32 {
         return None;
@@ -168,6 +170,7 @@ pub fn looks_blank(bgra: &[u8]) -> bool {
 
 /// Points spread over a rectangle, for checking whether the window is really in front. The points keep
 /// `margin` pixels away from the edges so rounded corners and shadows do not count against the window.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn grid_points(area: Rect, columns: i32, rows: i32, margin: i32) -> Vec<(i32, i32)> {
     let inner_w = area.width() - margin * 2;
     let inner_h = area.height() - margin * 2;

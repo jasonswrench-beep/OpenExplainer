@@ -1,0 +1,30 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenStage Capture",
+  "identifier": "org.openstage.capture",
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "publisher": "OpenStage Author project",
+    "copyright": "Copyright 2026 Jason S. Wrench and the OpenStage Author contributors",
+    "category": "public.app-category.productivity",
+    "shortDescription": "Still-picture tutorials and how-to books from screen captures",
+    "longDescription": "OpenStage Capture makes step-by-step tutorials and how-to books from pictures of your screen: a window, part of the screen, or one picture for each click. Write the pages, mark up the pictures and export a book or a short guide. Optional AI help runs on the Mac itself. It is free and open source under the Apache License 2.0.",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
+    "externalBin": ["mac/openexplainer-capture"],
+    "resources": {
+      "runtime/llama/*": null,
+      "../capture-helper/target/release/openexplainer-capture.exe": null,
+      "runtime/llama-mac/*": "llama/"
+    },
+    "fileAssociations": [
+      { "ext": ["openexplainer"], "name": "OpenStage Capture project", "description": "An OpenStage Capture project: a book or tutorial made from screen captures", "role": "Editor" }
+    ],
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "hardenedRuntime": true,
+      "entitlements": "mac/Entitlements.plist",
+      "infoPlist": "mac/Info.plist"
+    }
+  }
+}

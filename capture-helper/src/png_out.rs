@@ -237,6 +237,7 @@ mod tests {
         assert!(check_out_path("relative/x.png").is_err());
         assert!(check_out_path("C:\\pictures\\x.jpg").is_err());
         assert!(check_out_path("C:\\pictures\\x").is_err());
-        assert!(check_out_path("C:\\pictures\\x.PNG").is_ok());
+        let full = if cfg!(windows) { "C:\\pictures\\x.PNG" } else { "/pictures/x.PNG" };
+        assert!(check_out_path(full).is_ok());
     }
 }

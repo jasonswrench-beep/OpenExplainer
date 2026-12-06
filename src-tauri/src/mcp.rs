@@ -169,12 +169,12 @@ pub fn start(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     // The hidden page has the label "main", so the same permissions apply as to the app's own window. Nobody can see it, and it stays out of the taskbar.
     WebviewWindowBuilder::new(app, "main", WebviewUrl::App("mcp.html".into()))
-        .title("OpenExplainer MCP")
+        .title(format!("{} MCP", crate::config::APP_NAME))
         .visible(false)
         .skip_taskbar(true)
         .inner_size(1280.0, 800.0)
         .build()?;
-    eprintln!("OpenExplainer MCP mode: waiting for the assistant.");
+    eprintln!("{} MCP mode: waiting for the assistant.", crate::config::APP_NAME);
     std::thread::spawn(move || {
         let stdin = std::io::stdin();
         for line in stdin.lock().lines() {

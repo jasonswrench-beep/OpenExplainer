@@ -8,6 +8,9 @@
 
 mod clicks;
 mod handler;
+// The Mac's rules need no Mac, so they are built and tested everywhere; only the Mac build uses them.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod mac_rules;
 mod pixels;
 mod png_out;
 mod protocol;
@@ -16,7 +19,10 @@ mod recording;
 #[cfg(windows)]
 #[path = "windows_api.rs"]
 mod platform;
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "mac_api.rs"]
+mod platform;
+#[cfg(not(any(windows, target_os = "macos")))]
 #[path = "other_os.rs"]
 mod platform;
 

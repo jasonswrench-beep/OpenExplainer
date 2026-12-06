@@ -9,6 +9,8 @@
 //! What is sent: nothing about the author or their books, only a request for the list with a plain name for the program.
 //! How: the request is made here, by Windows' own HTTPS code (WinHTTP), so the window itself still cannot reach the network (its content
 //! security policy allows only the app's own channel), and no web library is added to the program.
+//! On a Mac the request is made the same way by the Mac's own HTTPS code (NSURLSession, with the Mac's certificates and proxy settings), and the
+//! release page is opened with `open`. A Mac build sets OPENEXPLAINER_RELEASE when it is built, as the Windows one does.
 //! Turning it off: OPENSTAGE_UPDATE_CHECK=off in the environment, or a file update-check.txt that says off, beside the program.
 
 use std::path::Path;
@@ -16,13 +18,13 @@ use std::path::Path;
 pub const RELEASES_API_HOST: &str = "api.github.com";
 pub const RELEASES_API_PATH: &str = "/repos/jasonswrench-beep/OpenExplainer/releases?per_page=30";
 pub const RELEASES_PAGE: &str = "https://github.com/jasonswrench-beep/OpenExplainer/releases";
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const USER_AGENT: &str = "OpenExplainer-update-check";
 /// The most of an answer that is read.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const MOST: usize = 2 * 1024 * 1024;
 /// How long each part of the request may take: finding the server, connecting, sending, and waiting for the answer.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const TIMEOUT_MS: i32 = 15_000;
 
 /// The release this copy was built as, such as 0.2.0-alpha.4. Empty when it was not built by the installer script.
@@ -147,9 +149,127 @@ fn fetch_releases() -> Result<String, String> {
     winhttp::get(RELEASES_API_HOST, RELEASES_API_PATH)
 }
 
-#[cfg(not(windows))]
+/// The same on a Mac, with NSURLSession: HTTPS only, no redirects followed, no cookies, no cache, at most 2 MB, 15 seconds without an answer.
+#[cfg(target_os = "macos")]
+fn fetch_releases() -> Result<String, String> {
+    nsurl::get(RELEASES_API_HOST, RELEASES_API_PATH)
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn fetch_releases() -> Result<String, String> {
     Err("Checking for updates works only in the Windows program.".to_string())
+}
+
+#[cfg(target_os = "macos")]
+mod nsurl {
+    use super::{MOST, TIMEOUT_MS, USER_AGENT};
+    use block2::RcBlock;
+    use objc2::rc::{autoreleasepool, Retained};
+    use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, AllocAnyThread};
+    use objc2_foundation::{
+        NSData, NSError, NSHTTPCookieAcceptPolicy, NSHTTPURLResponse, NSMutableURLRequest, NSString, NSURLRequest, NSURLRequestCachePolicy, NSURLResponse,
+        NSURLSession, NSURLSessionConfiguration, NSURLSessionDelegate, NSURLSessionTask, NSURLSessionTaskDelegate, NSURL,
+    };
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    const UNREACHABLE: &str = "GitHub could not be reached. Check the internet connection, or look at the releases page later.";
+
+    define_class!(
+        /// Says no to every redirect, so the answer to the one request is what comes back (a redirect comes back as its own 3xx status).
+        #[unsafe(super(NSObject))]
+        #[name = "OpenStageCaptureUpdateCheckNoRedirects"]
+        struct NoRedirects;
+
+        unsafe impl NSObjectProtocol for NoRedirects {}
+
+        unsafe impl NSURLSessionDelegate for NoRedirects {}
+
+        unsafe impl NSURLSessionTaskDelegate for NoRedirects {
+            #[unsafe(method(URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:))]
+            fn refuse_redirect(
+                &self,
+                _session: &NSURLSession,
+                _task: &NSURLSessionTask,
+                _response: &NSHTTPURLResponse,
+                _request: &NSURLRequest,
+                completion: &block2::DynBlock<dyn Fn(*mut NSURLRequest)>,
+            ) {
+                completion.call((std::ptr::null_mut(),));
+            }
+        }
+    );
+
+    impl NoRedirects {
+        fn new() -> Retained<Self> {
+            let this = Self::alloc().set_ivars(());
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    /// What the completion handler hands back to the waiting thread.
+    type Answer = Result<(i64, Vec<u8>), String>;
+
+    /// GET https://host/path, and the answer as text.
+    pub(super) fn get(host: &str, path: &str) -> Result<String, String> {
+        autoreleasepool(|_| {
+            let address = NSString::from_str(&format!("https://{host}{path}"));
+            let url = NSURL::URLWithString(&address).ok_or_else(|| UNREACHABLE.to_string())?;
+            let seconds = f64::from(TIMEOUT_MS) / 1000.0;
+
+            let config = NSURLSessionConfiguration::ephemeralSessionConfiguration();
+            config.setTimeoutIntervalForRequest(seconds);
+            config.setTimeoutIntervalForResource(seconds * 2.0);
+            config.setHTTPShouldSetCookies(false);
+            config.setHTTPCookieAcceptPolicy(NSHTTPCookieAcceptPolicy::Never);
+            config.setHTTPCookieStorage(None);
+            config.setURLCache(None);
+            config.setRequestCachePolicy(NSURLRequestCachePolicy::ReloadIgnoringLocalCacheData);
+
+            let request = NSMutableURLRequest::requestWithURL(&url);
+            request.setHTTPMethod(&NSString::from_str("GET"));
+            request.setHTTPShouldHandleCookies(false);
+            request.setValue_forHTTPHeaderField(Some(&NSString::from_str("application/vnd.github+json")), &NSString::from_str("Accept"));
+            request.setValue_forHTTPHeaderField(Some(&NSString::from_str(USER_AGENT)), &NSString::from_str("User-Agent"));
+
+            let delegate = NoRedirects::new();
+            let session = unsafe {
+                NSURLSession::sessionWithConfiguration_delegate_delegateQueue(&config, Some(ProtocolObject::from_ref(&*delegate)), None)
+            };
+
+            let (send, receive) = mpsc::channel::<Answer>();
+            let handler = RcBlock::new(move |data: *mut NSData, response: *mut NSURLResponse, error: *mut NSError| {
+                let answer = if !error.is_null() {
+                    // NSURLErrorTimedOut is -1001.
+                    let code = unsafe { &*error }.code();
+                    Err(if code == -1001 { "GitHub did not answer in time. Try again later, or look at the releases page.".to_string() } else { UNREACHABLE.to_string() })
+                } else {
+                    let status = unsafe { response.as_ref() }
+                        .and_then(|r| r.downcast_ref::<NSHTTPURLResponse>())
+                        .map(|r| r.statusCode() as i64)
+                        .unwrap_or(0);
+                    let body = unsafe { data.as_ref() }.map(|d| d.to_vec()).unwrap_or_default();
+                    Ok((status, body))
+                };
+                let _ = send.send(answer);
+            });
+            let task = unsafe { session.dataTaskWithRequest_completionHandler(&request, &handler) };
+            task.resume();
+            // The session's own limits end the request first; this is only so the thread can never wait for ever.
+            let answer = receive.recv_timeout(Duration::from_millis(TIMEOUT_MS as u64 * 2 + 5_000));
+            // The session keeps its delegate until it is ended, so it is always ended here.
+            session.invalidateAndCancel();
+            let (status, body) = answer.map_err(|_| UNREACHABLE.to_string())??;
+            if status != 200 {
+                return Err(format!("GitHub answered with an error ({status}). Try again later, or look at the releases page."));
+            }
+            if body.len() > MOST {
+                return Err("The list of releases was larger than expected, so it was not read.".into());
+            }
+            String::from_utf8(body).map_err(|_| "The list of releases could not be read.".to_string())
+        })
+    }
 }
 
 #[cfg(windows)]
@@ -277,7 +397,7 @@ pub async fn check_for_updates() -> Result<String, String> {
 #[tauri::command]
 pub fn open_release_page(url: String) -> Result<(), String> {
     if !is_release_page(&url) {
-        return Err("Only the pages of OpenExplainer's releases can be opened from here.".into());
+        return Err(format!("Only the pages of {}'s releases can be opened from here.", crate::config::APP_NAME));
     }
     open_in_browser(&url)
 }
@@ -297,7 +417,17 @@ fn open_in_browser(url: &str) -> Result<(), String> {
     }
 }
 
-#[cfg(not(windows))]
+/// Asks macOS to open an address with the author's own browser, with `open` (the address has been checked to be one of the release pages).
+#[cfg(target_os = "macos")]
+fn open_in_browser(url: &str) -> Result<(), String> {
+    let opened = std::process::Command::new("/usr/bin/open").arg(url).stdin(std::process::Stdio::null()).status();
+    match opened {
+        Ok(status) if status.success() => Ok(()),
+        _ => Err("macOS could not open the page. It is on GitHub, in OpenStage Capture's releases.".into()),
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn open_in_browser(_url: &str) -> Result<(), String> {
     Err("Opening a page works only in the Windows program.".into())
 }
@@ -408,6 +538,17 @@ mod tests {
         assert_eq!(answer("0.1.0-alpha.1", &text)["state"], "newer", "alpha 1 is older than what is published");
         // This address answers with a redirect to the newest release's page: it must come back as an error, not be followed.
         let said = winhttp::get("github.com", "/jasonswrench-beep/OpenExplainer/releases/latest").unwrap_err();
+        assert!(said.contains("(302)"), "{said}");
+    }
+
+    /// The same on a Mac. Reaches GitHub, so it is run only by hand: `cargo test -- --ignored`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "reaches GitHub over the network"]
+    fn the_real_list_is_read_on_a_mac_and_a_redirect_is_not_followed() {
+        let text = fetch_releases().expect("the list of releases");
+        assert_eq!(answer("0.1.0-alpha.1", &text)["state"], "newer", "alpha 1 is older than what is published");
+        let said = nsurl::get("github.com", "/jasonswrench-beep/OpenExplainer/releases/latest").unwrap_err();
         assert!(said.contains("(302)"), "{said}");
     }
 

@@ -3,6 +3,9 @@
 //! One file for each service in the app's data folder (`keys\<service>.key`), never in a project, never in a log. The file holds only what Windows made of the key: another
 //! Windows user, or a copy of the file taken to another PC, cannot read it. The page asks for a key only when it is about to send a question to that service (`ai_key_get`),
 //! and is told only "a key is saved" and its last four characters otherwise (`ai_key_status`). Agreed in `docs/local-ai-plan.md`, part 7. See `docs/ai-keys.md`.
+//!
+//! On a Mac the keys are kept in the author's login Keychain instead, one generic password for each service (service "OpenStage Capture AI key", account the
+//! service's name, such as "openai"). macOS lets only this program read them back without asking the author; no file is written to the data folder.
 
 use crate::config::data_folder;
 use serde_json::{json, Value};
@@ -15,6 +18,7 @@ pub const SERVICES: [&str; 3] = ["openai", "anthropic", "gemini"];
 const LEAST: usize = 8;
 const MOST: usize = 400;
 /// Extra bytes mixed into Windows' protection, so a program that only asks Windows to unprotect a file (without knowing this) cannot read it.
+#[cfg(windows)]
 const ENTROPY: &[u8] = b"OpenExplainer AI key 1";
 
 pub fn check_service(service: &str) -> Result<&'static str, String> {
@@ -69,21 +73,23 @@ fn unprotect(blob: &[u8]) -> Result<Vec<u8>, String> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn protect(_plain: &[u8]) -> Result<Vec<u8>, String> {
     Err("Keys can be kept only on Windows.".into())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 fn unprotect(_blob: &[u8]) -> Result<Vec<u8>, String> {
     Err("Keys can be kept only on Windows.".into())
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn key_path(folder: &Path, service: &str) -> Result<PathBuf, String> {
     Ok(folder.join("keys").join(format!("{}.key", check_service(service)?)))
 }
 
 /// Keeps a key, protected, replacing any earlier one for the service. The file is written whole or not at all.
+#[cfg(not(target_os = "macos"))]
 pub fn save_key(folder: &Path, service: &str, key: &str) -> Result<(), String> {
     let path = key_path(folder, service)?;
     let key = check_key(key)?;
@@ -98,6 +104,7 @@ pub fn save_key(folder: &Path, service: &str, key: &str) -> Result<(), String> {
 }
 
 /// The key, or `None` when none is saved. `Err` when a file is there but Windows cannot unlock it.
+#[cfg(not(target_os = "macos"))]
 pub fn load_key(folder: &Path, service: &str) -> Result<Option<String>, String> {
     let path = key_path(folder, service)?;
     let blob = match std::fs::read(&path) {
@@ -110,12 +117,72 @@ pub fn load_key(folder: &Path, service: &str) -> Result<Option<String>, String> 
 }
 
 /// Removes the key. True if there was one.
+#[cfg(not(target_os = "macos"))]
 pub fn delete_key(folder: &Path, service: &str) -> Result<bool, String> {
     let path = key_path(folder, service)?;
     match std::fs::remove_file(&path) {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(format!("The saved key could not be removed: {e}")),
+    }
+}
+
+// ---- On a Mac: the login Keychain ----------------------------------------------------------------------------------------------------
+// The same four functions with the same answers, but the key is a generic password in the Keychain, so `folder` is not used.
+
+/// The Keychain item's service name. Never change it: keys saved under another name are not found again. The tests use a name of their own, so they
+/// never touch the author's real keys.
+#[cfg(target_os = "macos")]
+pub const KEYCHAIN_SERVICE: &str = if cfg!(test) { "OpenStage Capture AI key (test)" } else { "OpenStage Capture AI key" };
+
+#[cfg(target_os = "macos")]
+mod keychain {
+    use security_framework::base::Error;
+
+    /// No item for that service and account (errSecItemNotFound).
+    const NOT_FOUND: i32 = -25300;
+    /// The author said no, or the Keychain is locked and could not ask (errSecUserCanceled, errSecAuthFailed, errSecInteractionNotAllowed).
+    const REFUSED: [i32; 3] = [-128, -25293, -25308];
+
+    pub fn is_not_found(e: &Error) -> bool {
+        e.code() == NOT_FOUND
+    }
+
+    /// What went wrong, in words, without the key.
+    pub fn words(e: &Error, doing: &str) -> String {
+        if REFUSED.contains(&e.code()) {
+            format!("macOS did not let OpenStage Capture {doing} the key in the Keychain. Unlock the Keychain or allow OpenStage Capture when macOS asks, then try again.")
+        } else {
+            format!("The Keychain could not {doing} the key (macOS error {}). Save the key again.", e.code())
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn save_key(_folder: &Path, service: &str, key: &str) -> Result<(), String> {
+    let service = check_service(service)?;
+    let key = check_key(key)?;
+    // Creates the item or replaces the key in the one already there.
+    security_framework::passwords::set_generic_password(KEYCHAIN_SERVICE, service, key.as_bytes()).map_err(|e| keychain::words(&e, "keep"))
+}
+
+#[cfg(target_os = "macos")]
+pub fn load_key(_folder: &Path, service: &str) -> Result<Option<String>, String> {
+    let service = check_service(service)?;
+    match security_framework::passwords::generic_password(security_framework::passwords::PasswordOptions::new_generic_password(KEYCHAIN_SERVICE, service)) {
+        Ok(plain) => String::from_utf8(plain).map(Some).map_err(|_| "The saved key is damaged. Save the key again.".to_string()),
+        Err(e) if keychain::is_not_found(&e) => Ok(None),
+        Err(e) => Err(keychain::words(&e, "read")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn delete_key(_folder: &Path, service: &str) -> Result<bool, String> {
+    let service = check_service(service)?;
+    match security_framework::passwords::delete_generic_password(KEYCHAIN_SERVICE, service) {
+        Ok(()) => Ok(true),
+        Err(e) if keychain::is_not_found(&e) => Ok(false),
+        Err(e) => Err(keychain::words(&e, "remove")),
     }
 }
 
@@ -238,6 +305,27 @@ mod tests {
         assert!(!delete_key(&folder, "openai").unwrap());
         assert_eq!(key_status(&folder, "openai").unwrap()["saved"], false);
         assert!(!folder.join("keys").join("openai.key.part").exists(), "no half-written file is left");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// Uses the real login Keychain (under a service name of its own, never the program's), so it is run only by hand on a Mac:
+    /// `cargo test -- --ignored`. A build machine's Keychain is often locked.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "uses the login Keychain"]
+    fn the_keychain_keeps_a_key_and_gives_it_back() {
+        let folder = fresh("keychain");
+        let service = "gemini";
+        let _ = delete_key(&folder, service);
+        assert_eq!(load_key(&folder, service).unwrap(), None);
+        save_key(&folder, service, "sk-test-0123456789abcdef").unwrap();
+        assert_eq!(load_key(&folder, service).unwrap().as_deref(), Some("sk-test-0123456789abcdef"));
+        assert_eq!(key_status(&folder, service).unwrap()["last4"], "cdef");
+        save_key(&folder, service, "sk-second-0123456789").unwrap();
+        assert_eq!(load_key(&folder, service).unwrap().as_deref(), Some("sk-second-0123456789"), "a new key replaces the old");
+        assert!(std::fs::read_dir(&folder).unwrap().next().is_none(), "nothing is written to the data folder");
+        assert!(delete_key(&folder, service).unwrap());
+        assert!(!delete_key(&folder, service).unwrap());
         let _ = std::fs::remove_dir_all(&folder);
     }
 

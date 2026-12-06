@@ -19,8 +19,12 @@ use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webv
 // Click by click: a session that hides the app, shows a Stop window and collects every click.
 pub mod clicks;
 
-/// The name of the helper program.
+/// The name of the helper program. On a Mac it is carried in the app's `Contents/MacOS` folder, beside the app's own program, where `find_helper`
+/// looks first (Tauri's `externalBin` puts it there under this name, without the target triple).
+#[cfg(windows)]
 pub const HELPER_FILE: &str = "openexplainer-capture.exe";
+#[cfg(not(windows))]
+pub const HELPER_FILE: &str = "openexplainer-capture";
 /// The longest wait before a capture, in milliseconds. The app's own check, whatever the page asks for.
 pub const MOST_WAIT_MS: u64 = 60_000;
 
@@ -282,7 +286,7 @@ fn bar_corner(app: &AppHandle, width: f64) -> Option<(f64, f64)> {
 
 fn open_bar(app: &AppHandle, seconds: u64, wait_seconds: u64) -> Result<WebviewWindow, String> {
     let mut builder = WebviewWindowBuilder::new(app, BAR_LABEL, WebviewUrl::App("capture-bar.html".into()))
-        .title("OpenExplainer is capturing")
+        .title(format!("{} is capturing", crate::config::APP_NAME))
         .inner_size(BAR_WIDTH, BAR_HEIGHT)
         .resizable(false)
         .minimizable(false)

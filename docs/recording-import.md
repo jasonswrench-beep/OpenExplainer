@@ -16,7 +16,7 @@ So one recording can feed a book, a quick guide and everything else OpenExplaine
 
 ## How it is built on the core
 
-The format and the code that reads it belong to the shared core (`jasonswrench-beep/openstage-core`, tag `capture-v0.1.0`, `specs/capture/`). Nothing of it is copied here:
+The format and the code that reads it belong to the shared core (`jasonswrench-beep/openstage-core`, tag `capture-v0.2.0`, `specs/capture/`). Nothing of it is copied here:
 
 | Job | Who does it |
 | --- | --- |

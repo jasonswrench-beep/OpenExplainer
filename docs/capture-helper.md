@@ -4,7 +4,8 @@ The capture helper is a small Rust program, `openexplainer-capture.exe`, in the 
 OpenExplainer starts it as a separate process, sends it one request, and reads one answer. It is separate on
 purpose: if a program being captured stops responding, only the helper is stuck, and OpenExplainer can stop the
 helper and carry on. It is not part of the Tauri crate (`src-tauri/`), so a problem in the helper can never break
-the app's own build. It only works on Windows.
+the app's own build. It works on Windows, and is built for Apple-silicon Macs with macOS 14 or later too (see "On a Mac"
+below; not yet tried on a real Mac).
 
 Status: window list, window capture, screen list and region capture are built and tried on Windows 11 x64
 (Step 3b, parts 1 to 4). The app side of it (part 5: the 20-second timeout, the Cancel window, hiding OpenExplainer
@@ -256,7 +257,7 @@ quits and Windows takes the hook away with it.
 ### `read-recording` and `recording-frames`
 
 These two read a recording made by OpenStage Recorder or OpenStage Author (the shared capture format, C1). They use the shared core's own
-capture crates (`capture-v0.1.0`) for the folder, the click log and the pictures out of the video; what the helper adds is which clicks become
+capture crates (`capture-v0.2.0`) for the folder, the click log and the pictures out of the video; what the helper adds is which clicks become
 steps and which names may be kept. The whole story is in `docs/recording-import.md`.
 
 `{"command": "read-recording", "folder": "C:\\...\\Talk.capture", "take": 2}` (`take` is optional: the newest finished take with a picture) answers with
@@ -288,7 +289,49 @@ folder, a name that starts `recording-`), so the page cannot have the helper wri
 | `write-failed` | The PNG could not be saved. The message says where and why. |
 | `helper-crashed` | A bug inside the helper while handling one request. The helper keeps running. |
 | `busy` | A click-by-click session is already running. |
-| `not-supported` | A non-Windows build. |
+| `not-allowed` | Mac only: the Mac has not given OpenStage Capture a permission it needs (Screen Recording, or Accessibility for click by click). The message says where to turn it on. |
+| `not-supported` | A build for a system other than Windows or a Mac, or a Mac older than macOS 14. |
+
+## On a Mac
+
+The same program, built for Apple silicon (`openexplainer-capture`, no `.exe`), answers the same commands with the same JSON. Its Mac
+code is `capture-helper/src/mac_api.rs` and `mac_watch.rs`; the rules that need no Mac (Mac roles turned into the role names above,
+password boxes, menu shortcuts, double-clicks) are in `mac_rules.rs` and are tested on every computer. It needs **macOS 14 or later** and
+refuses on an older Mac with `not-supported`. Words for the author say "OpenStage Capture".
+
+- **Window list:** the window server's list (`CGWindowListCopyWindowInfo`): windows at the normal level that are on the screen, not
+  see-through, with a title or a program name, without the helper, the program that started it and `exclude_pids`. A minimized window
+  is not listed, and `not_responding` is always false (the Mac has no such flag to read).
+- **Positions** are desktop pixels as on Windows: the Mac's points times the main display's scale, the same as the shared core counts them.
+  `scale_percent` is the display's own scale (200 on a Retina screen). With displays of different scales, pictures of a display other
+  than the main one are drawn at the main display's scale (resized), so the arithmetic is the same everywhere.
+- **Window capture:** ScreenCaptureKit's one-picture service (`SCScreenshotManager`) with a filter for that one window, so the Mac draws
+  the window by itself: windows in front of it do not matter, and its shadow is left out. `method` is `screen-capture-kit`. A window
+  that is not on the screen (minimized, hidden or on another Space) is refused with `minimized`. `activate` asks the program to come to
+  the front (`NSRunningApplication`) and says in `activated` whether it did; since macOS 14 the Mac may refuse that.
+- **Region capture:** the same service with a filter for the whole display that leaves out OpenStage Capture and the helper: their
+  windows are never drawn into the picture, and what is behind them shows. That is how the Mac keeps the app out of its own pictures, so
+  `own-window` is never needed for a region on a Mac. `off-screen` is checked first as on Windows; a rectangle across two displays is
+  put together from both. `method` is `screen-capture-kit`.
+- **Click by click:** an event tap that only listens (left, right and middle button presses), on a thread of its own. The Mac counts
+  double-clicks itself, with the author's own setting. For each click: a picture of the display it is on (the app left out, as for a
+  region), and the Mac's accessibility information for what was clicked (role, title or description, help, a menu item's shortcut, the
+  outline), climbing from words or a picture to the button that holds them as on Windows. A password box is reported only as a password
+  box: not one of its words is read, and no item's value is ever read. Clicks in the app's own windows are ignored. The events are the
+  same as on Windows. One difference: a tap that only listens cannot hold a click back, so the picture is taken a few hundredths of a
+  second after the click and `held_ms` is always 0. A program that reacts at once (a menu that opens as the button goes down) may already
+  show its reaction, and a picture that came later than a quarter of a second says so in the click's note.
+- **Recording import** (`recording-frames`) works on a Mac too: the core reads the video with AVFoundation and draws text with Core Text
+  (`MacPictures`, `MacText`, core tag `capture-v0.2.0`).
+- **Two permissions.** *Screen Recording* for every picture and for the windows' titles (System Settings, Privacy and Security, Screen and
+  System Audio Recording, turn on OpenStage Capture, then quit and reopen it). *Accessibility* for click by click (Privacy and Security,
+  Accessibility). Without one, the helper answers `not-allowed` with those words, and the first time it also asks the Mac to show its own
+  request. The helper is meant to be started from inside the app's bundle, so that the Mac gives the permissions to OpenStage Capture.
+- The time limits (5 seconds for the Mac to draw a picture, 2.5 seconds to say what was clicked, the app's own 20 seconds), Cancel and
+  `stop-watching` work as on Windows.
+
+Not yet tried on a real Mac: it was written on Windows and checked to build for the Mac (`cargo check` and `cargo clippy` for
+`aarch64-apple-darwin`).
 
 ## What the app does (Step 3b, part 5)
 

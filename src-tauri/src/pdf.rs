@@ -11,10 +11,13 @@
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
 use std::sync::mpsc;
+#[cfg(windows)]
 use std::time::Duration;
 
 /// The longest the whole job may take, in seconds, from the first load to the last byte.
+#[cfg(windows)]
 const MOST_SECONDS: u64 = 180;
 /// The folder, inside the PC's temporary folder, where pages are put together. Everything in it is cleared away afterwards.
 const WORK_FOLDER: &str = "openexplainer-pdf";
@@ -35,6 +38,15 @@ pub fn inside_work_root(path: &Path, root: &Path) -> bool {
 /// Makes a fresh folder to put a page and its pictures in, and says where it is.
 #[tauri::command]
 pub fn pdf_workspace() -> Result<String, String> {
+    // On a Mac the PDF cannot be made yet, so the page is told at once, before it writes the book's pages and pictures to a folder for nothing.
+    #[cfg(target_os = "macos")]
+    return Err(NOT_ON_MAC.into());
+    #[cfg(not(target_os = "macos"))]
+    pdf_workspace_make()
+}
+
+#[cfg_attr(target_os = "macos", allow(dead_code))]
+fn pdf_workspace_make() -> Result<String, String> {
     let root = work_root();
     // Anything left by a run that was stopped is cleared out first.
     let _ = std::fs::remove_dir_all(&root);
@@ -83,7 +95,17 @@ pub async fn print_pdf(app: tauri::AppHandle, page: String, pdf: String, options
     result.map_err(|_| "Making the PDF stopped unexpectedly.".to_string())?
 }
 
-#[cfg(not(windows))]
+/// What a Mac says when a PDF is asked for. The PDF will be written by the program itself, on Windows and on a Mac (decided 2026-12-05), in a later
+/// piece of work; the Word export works on a Mac now.
+#[cfg(target_os = "macos")]
+pub const NOT_ON_MAC: &str = "Making a PDF is not in the Mac version of OpenStage Capture yet. Use the Word export for now: Word, Pages or LibreOffice can save the book as a PDF from there.";
+
+#[cfg(target_os = "macos")]
+fn print(_app: &tauri::AppHandle, _page: &Path, _pdf: &Path, _options: &Value) -> Result<(), String> {
+    Err(NOT_ON_MAC.into())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn print(_app: &tauri::AppHandle, _page: &Path, _pdf: &Path, _options: &Value) -> Result<(), String> {
     Err("Making a PDF needs Windows.".into())
 }

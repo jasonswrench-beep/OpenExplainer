@@ -28,6 +28,19 @@ webview2-com = "0.39"
 # page in the author's browser (src/updates.rs).
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinHttp", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
+# Only built on a Mac (Apple silicon), for the same small jobs the `windows` crate does on Windows.
+# libc (MIT OR Apache-2.0): free disk space and memory (src/models.rs); the model program's process group, which program listens on its port, and a leftover copy from an
+# earlier run (src/llama.rs). Already part of Tauri's own dependencies.
+# security-framework (MIT OR Apache-2.0): the author's own AI service keys in the macOS Keychain (src/keys.rs).
+# objc2, objc2-foundation, block2 (each MIT): the one request of Check for updates with the Mac's own HTTPS code, NSURLSession (src/updates.rs).
+# The same objc2 0.6 / objc2-foundation 0.3 family the shared core and Tauri itself use on a Mac.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+security-framework = { version = "3", default-features = false }
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSString", "NSData", "NSError", "NSObject", "NSURL", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSOperation", "NSHTTPCookieStorage", "NSURLCache", "NSDictionary"] }
+
 # Checking the 2.7 GB model file took a minute in a development build, where nothing is optimised; with this crate optimised even there it takes a few seconds, as in a release build.
 [profile.dev.package.sha2]
 opt-level = 3

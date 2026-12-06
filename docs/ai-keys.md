@@ -10,6 +10,8 @@ A key is made on the service's own developer pages; it is not the person's accou
 
 **Where the key lives.** On this PC only, one file for each service in the app's data folder (`keys\<service>.key`), made unreadable to anyone but this Windows user by Windows' own protection (DPAPI, with a little extra of OpenExplainer's own mixed in).
 It is not in a project, not in settings, not in a log and not in an export. The AI help window is told only "a key is saved, ending ...abcd", never the key. A copy of the file on another PC, or read by another Windows user, cannot be unlocked, and the window says so and asks for the key again.
+**On a Mac** (OpenStage Capture) the key is kept in the author's login Keychain instead: a generic password with the service name "OpenStage Capture AI key" and the AI service's name ("openai", "anthropic" or "gemini") as its account. macOS lets only this program read it back without asking; no key file is written. Removing the key in AI help removes the Keychain item. The Keychain round trip test (`the_keychain_keeps_a_key_and_gives_it_back`) uses a test service name and is run by hand on a Mac with `cargo test -- --ignored`.
+
 The small Rust part is `src-tauri/src/keys.rs` (four commands, 5 tests, one of them a real DPAPI round trip); the others are TypeScript.
 The four commands answer only the program's main window (a check in each, with a test): a helper window, such as the capture bar, cannot save, read or remove a key even if it were made to call them.
 

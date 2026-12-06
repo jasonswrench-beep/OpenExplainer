@@ -29,3 +29,7 @@ tools/outside-checks/out/
 tools/outside-checks/downloads/
 tools/outside-checks/epubcheck/
 tools/outside-checks/verapdf/
+
+# The Mac build's AI program (tools/get-ai-runtime.mjs --mac-arm64) and the capture helper copied in for bundling.
+src-tauri/runtime/llama-mac/
+src-tauri/mac/openexplainer-capture-*

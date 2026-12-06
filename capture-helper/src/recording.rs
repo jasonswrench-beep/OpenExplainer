@@ -3,7 +3,7 @@
 //!
 //! A recording is a folder named `something.capture` with a manifest, one folder per take, and for each take a video
 //! (`screen.mp4`) and, when the author turned it on, a log of the clicks (`events.jsonl`). The format and the code that
-//! reads it belong to the shared core (`openstage-core`, tag `capture-v0.1.0`); this file only uses that code:
+//! reads it belong to the shared core (`openstage-core`, tag `capture-v0.2.0`); this file only uses that code:
 //! `open_project`, `list_takes` and `read_log` for the folder, `edit_from_take` and `export_frame` for a still picture out of the
 //! video. What is added here is what is OpenExplainer's own: which clicks become steps, and which names may be kept.
 //!
@@ -360,11 +360,16 @@ pub fn check_frames_request(folder: &str, out_dir: &str, prefix: &str, asks: &[F
 }
 
 /// Cuts the pictures out of take `take`'s video. Each picture is a PNG named `<prefix>-<n>.png` in `out_dir`.
-#[cfg(windows)]
+/// The core reads the video with Media Foundation on Windows and with AVFoundation on a Mac.
+#[cfg(any(windows, target_os = "macos"))]
 pub fn recording_frames(folder: &str, take: u32, asks: &[FrameAsk], out_dir: &str, prefix: &str) -> Result<Value, CaptureError> {
     use openstage_capture_project::read_take;
     use openstage_capture_render::RenderSettings;
-    use openstage_capture_windows::{edit_from_take, export_frame, EditOptions, ExportJob, PictureReader, WindowsPictures, WindowsText};
+    use openstage_capture_windows::{edit_from_take, export_frame, EditOptions, ExportJob, PictureReader};
+    #[cfg(target_os = "macos")]
+    use openstage_capture_windows::{MacPictures as SystemPictures, MacText as SystemText};
+    #[cfg(windows)]
+    use openstage_capture_windows::{WindowsPictures as SystemPictures, WindowsText as SystemText};
 
     let (recording, out) = check_frames_request(folder, out_dir, prefix, asks)?;
     let record = read_take(&recording, take).map_err(|e| project_problem(&e))?;
@@ -373,9 +378,9 @@ pub fn recording_frames(folder: &str, take: u32, asks: &[FrameAsk], out_dir: &st
     }
     let last_ms = record.duration_ms.unwrap_or(0).saturating_sub(40);
     let edit = edit_from_take(&recording, take, EditOptions::default()).map_err(|why| bad(why))?;
-    let mut pictures = WindowsPictures::new(&recording, None, PictureReader::default())
+    let mut pictures = SystemPictures::new(&recording, None, PictureReader::default())
         .map_err(|why| CaptureError::new(code::CAPTURE_FAILED, why))?;
-    let text = WindowsText;
+    let text = SystemText;
     let mut size: Option<(u32, u32)> = None;
     let (mut frames, mut failed) = (Vec::new(), Vec::new());
     // Asked for in the order of the recording, the video is read forward and not jumped about in.
@@ -408,9 +413,9 @@ pub fn recording_frames(folder: &str, take: u32, asks: &[FrameAsk], out_dir: &st
     Ok(json!({ "frames": frames, "failed": failed }))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn recording_frames(_folder: &str, _take: u32, _asks: &[FrameAsk], _out_dir: &str, _prefix: &str) -> Result<Value, CaptureError> {
-    Err(CaptureError::new(code::NOT_SUPPORTED, "Cutting pictures out of a recording works only on Windows."))
+    Err(CaptureError::new(code::NOT_SUPPORTED, "Cutting pictures out of a recording works only on Windows and on a Mac."))
 }
 
 // ---- Tests --------------------------------------------------------------------------------------------------

@@ -3,6 +3,10 @@
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
+/// The program's name in the words the author reads. The Mac version carries the suite's name (decided 2026-12-05); the Windows version keeps
+/// its present name until it is renamed in a release of its own.
+pub const APP_NAME: &str = if cfg!(target_os = "macos") { "OpenStage Capture" } else { "OpenExplainer" };
+
 /// The app's config folder. In a development build a test can point it somewhere else with `OPENEXPLAINER_CONFIG_DIR`, so a test never touches the real settings.
 pub fn config_folder(app: &AppHandle) -> Result<PathBuf, String> {
     let folder = if cfg!(debug_assertions) {

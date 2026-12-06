@@ -22,6 +22,29 @@
         "LICENSE-LLVM-OpenMP"
       ]
     },
+    "mac-arm64": {
+      "about": "The official macOS build for Apple silicon (Metal on). It is a .tar.gz, not a zip, and its files are in a folder named after the build. llama-server finds its libraries beside it (@rpath is @loader_path) under their short names, so each library is kept under the name it is loaded by, as a plain file; nothing else in the archive is needed. Checked 2026-12-06: arm64 Mach-O files, loading only these libraries and macOS's own (Accelerate, Metal, MetalKit, Foundation, CoreFoundation, Security, libc++, libobjc, librdma as optional). Put in src-tauri/runtime/llama-mac by get-ai-runtime.mjs --mac-arm64.",
+      "file": "llama-b12359-bin-macos-arm64.tar.gz",
+      "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-macos-arm64.tar.gz",
+      "bytes": 16907811,
+      "sha256": "82b00abc740160e1b9980e6cc79c117345fa34af058c80e6c0a69aa8ddccde75",
+      "folder": "llama-b12359",
+      "keep": [
+        "llama-server",
+        "libllama-server-impl.dylib"
+      ],
+      "rename": {
+        "libllama.1.0.0.dylib": "libllama.1.dylib",
+        "libllama-common.1.0.0.dylib": "libllama-common.1.dylib",
+        "libmtmd.1.0.0.dylib": "libmtmd.1.dylib",
+        "libggml.1.0.0.dylib": "libggml.1.dylib",
+        "libggml-base.1.0.0.dylib": "libggml-base.1.dylib",
+        "libggml-cpu.1.0.0.dylib": "libggml-cpu.1.dylib",
+        "libggml-blas.1.0.0.dylib": "libggml-blas.1.dylib",
+        "libggml-metal.1.0.0.dylib": "libggml-metal.1.dylib",
+        "libggml-rpc.1.0.0.dylib": "libggml-rpc.1.dylib"
+      }
+    },
     "arm64": {
       "file": "llama-b12359-bin-win-cpu-arm64.zip",
       "url": "https://github.com/ggml-org/llama.cpp/releases/download/b12359/llama-b12359-bin-win-cpu-arm64.zip",

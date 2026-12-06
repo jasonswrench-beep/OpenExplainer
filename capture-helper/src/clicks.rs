@@ -66,6 +66,7 @@ impl Button {
 
 /// The click before this one, so a quick second click in the same place can be told apart from a new step.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub struct Last {
     pub n: u32,
     pub button: Button,
@@ -76,6 +77,7 @@ pub struct Last {
 
 /// Windows' own idea of a double-click: how quick, and how close.
 #[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub struct DoubleRule {
     pub time: Duration,
     pub half_width: i32,
@@ -83,6 +85,7 @@ pub struct DoubleRule {
 }
 
 /// Is this click the second half of a double-click? The same button, soon enough, close enough.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn is_second_of_double(last: &Last, button: Button, x: i32, y: i32, now: Instant, rule: &DoubleRule) -> bool {
     last.button == button
         && now.saturating_duration_since(last.at) <= rule.time
@@ -187,6 +190,7 @@ pub fn climb_to(chain: &[i32]) -> usize {
 /// click goes through it to the program, but UI Automation answers with the overlay. `owner` is the top-level window that the answer belongs
 /// to and `real` the top-level window the click really went to, as far as each is known; the answer is for somewhere else only when both
 /// are known and they differ. When either is unknown the answer is kept, so this never replaces an answer on a guess.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn answer_is_elsewhere(owner: Option<isize>, real: Option<isize>) -> bool {
     matches!((owner, real), (Some(a), Some(b)) if a != b)
 }
@@ -194,6 +198,7 @@ pub fn answer_is_elsewhere(owner: Option<isize>, real: Option<isize>) -> bool {
 /// Which of these outlines (left, top, right, bottom) is the one meant by a click at `x`, `y`: the smallest one that contains the point
 /// (an item inside another is smaller, so it wins over what it is inside), and of two the same size the later one, which is the one
 /// drawn on top. Outlines with no area are ignored. `None` if none contains the point.
+#[cfg_attr(not(windows), allow(dead_code))] // only the Windows build uses it
 pub fn smallest_containing(outlines: &[(i32, i32, i32, i32)], x: i32, y: i32) -> Option<usize> {
     let mut best: Option<(usize, i64)> = None;
     for (i, &(left, top, right, bottom)) in outlines.iter().enumerate() {

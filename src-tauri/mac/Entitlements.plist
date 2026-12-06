@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- What the hardened runtime lets OpenStage Capture and its capture helper use. Nothing extra is needed: screen recording
+     and Accessibility need no entitlement (the Mac asks the person in System Settings instead), OpenStage Capture uses no
+     microphone or camera, and the AI program's libraries are signed by the same team, so library validation stays on. -->
+<plist version="1.0">
+<dict>
+</dict>
+</plist>
