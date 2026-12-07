@@ -20,6 +20,11 @@ base64 = "0.22"
 # For the built-in AI model (src/models.rs): the SHA-256 fingerprint that shows the downloaded file is the one that was audited. Already in Tauri's own build tools at this version.
 sha2 = "0.10"
 
+# The shared PDF writer (src/pdf.rs, pdf_write): a book or guide, as a plain list of blocks, in; a tagged PDF/UA-1 file out, with no browser engine, so it
+# works the same on Windows and on a Mac. Apache 2.0, from jasonswrench-beep/openstage-core. It brings krilla (MIT OR Apache-2.0) and the Source Sans 3
+# fonts (SIL Open Font License 1.1, whose licence ships in NOTICE).
+openstage-pdf = { git = "https://github.com/jasonswrench-beep/openstage-core", tag = "pdf-v0.2.0" }
+
 # The browser engine Tauri uses on Windows (WebView2), asked to print a page to a PDF. Both are already part of Tauri's own dependencies, at these versions.
 # The `windows` crate also reads the free disk space and the memory of this PC for the AI model's download (src/models.rs), and ties the model's program to OpenExplainer so it ends with it (src/llama.rs). It also asks Windows to protect the author's own AI service keys for their Windows user (src/keys.rs).
 [target.'cfg(windows)'.dependencies]

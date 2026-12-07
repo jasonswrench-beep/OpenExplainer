@@ -125,8 +125,41 @@ which a first try showed it was not). Not tried: LibreOffice, Word on a Mac, a s
 
 ## PDF (the book, and a guide)
 
-A letter-size PDF made for paper (`src/export/pdf.ts`, `pdf-css.ts`, `pdf-make.ts`, `pdf-job.ts`, and the shell's `src-tauri/src/pdf.rs`). Choose **PDF** for the book or **Guide (PDF)** for one guide in the Export
-dialog. It is made by the browser engine that already shows the app (WebView2, which is Chromium), asked to print a page, so the PDF has real text, real page breaks and:
+**Since 2026-12-06 the PDF is written by the suite's own PDF writer, on Windows and on a Mac** (the owner's choices 1b and 5b of 2026-12-06: build the writer, and move
+Windows to it once its PDFs pass a PDF/UA check). `src/export/pdf-doc.ts` turns the book, or one guide, into a document of the shared format PDF-DOC-1 (openstage-core,
+`specs/pdf/PDF-DOC-1.md`): what each part is, in reading order, the same parts as the Word export. `pdf-make.ts` puts the flat pictures in a work folder and the shell's
+`pdf_write` (`src-tauri/src/pdf.rs`) hands the document to the crate `openstage-pdf` (tag `pdf-v0.2.0`), which lays out the pages and writes the file. No browser engine
+is involved, so the PDF is the same on both systems. Choose **PDF** for the book or **Guide (PDF)** for one guide in the Export dialog. The PDF has:
+
+- **Tags for PDF/UA-1**: a structure tree with headings, paragraphs, lists, figures with their alternative text, callouts, links and the contents; the project's **language**; the **title** shown in
+  the reader's title bar; a **bookmark for each heading**. The header, footer and page numbers are marked as artifacts, so a screen reader does not read them on every page. A picture with no
+  description is marked decorative, and the export says so.
+- The page size of the look (letter or A4) with one-inch margins, the **header words** (the look's, or the book's or guide's name), the **footer words** at the bottom left, and a **page number** at the
+  foot. A book's title page has none of them. Chapters start on a new page; so does each of a guide's tasks after the first.
+- A **contents list with page numbers** (a book), each entry a link to its topic. The writer lays the book out, finds each topic's page, and lays it out again with the numbers, so they are always right.
+- **Links between topics** go to the topic's heading, with its number after them, "(4.2)", as in Word; the **index** lists each term's topic numbers as links. (The older PDF also gave page numbers
+  in these two places; the writer gives them only in the contents.)
+- The pictures are the flat pictures, no wider than the text (`PRINT_TEXT_WIDTH`), with their callouts as a caption. A guide's step shows its picture, then the close-up, then the words, whatever
+  the step's layout (the Word file can put the picture beside the words).
+- Comments and notes for the writer are never in it.
+
+**The fonts** are Source Sans 3, built into the writer, so the look's choice of fonts is not used in the PDF (Word and the help site still use it). The accent colours headings only when it is
+dark enough on white (`accentCheck`). A character Source Sans 3 cannot show (Chinese, Arabic, Hebrew, emoji) is kept in the text, so it is read and can be copied, but looks like an empty box,
+and the export says so. These are the writer's limits (`specs/pdf/PDF-DOC-1.md`, section 6), with right-to-left text and splitting a long table across pages.
+
+**The shell part** (`src-tauri/src/pdf.rs`): `pdf_workspace` makes a fresh folder in the PC's temporary folder (`openexplainer-pdf`), `pdf_write(folder, document, pdf)` writes the PDF there and
+answers with its page count and notes, and `pdf_workspace_remove` clears the folder away. `pdf_write` refuses a folder that is not a work folder, a PDF outside it or not ending in `.pdf`, and reads a
+picture only by a plain file name inside the folder (`plain_file_name`); one PDF is made at a time, on a background thread. The crates added are `openstage-pdf` (Apache-2.0) with krilla (MIT or
+Apache-2.0) and the crates it brings, all permissive (`NOTICE`, with the fonts' SIL Open Font License); checked with `cargo metadata` on 2026-12-06.
+
+**Checked:** `tests/pdf-doc.test.ts` holds the book and a guide to every part listed above. With `OE_PDF_SAMPLE` set to a folder it also leaves the two documents there, and the shell's ignored test
+`write_the_sample_documents` writes them with the real writer; both PDFs passed veraPDF 1.30.3's PDF/UA-1 check on 2026-12-06. Not tried yet: a screen reader on the new PDF, a long book, the
+app's own Export dialog on Windows and on a Mac (TESTING-TODO).
+
+### The older PDF (kept, not used)
+
+Until 2026-12-06 the PDF was made by the browser engine that shows the app on Windows (WebView2), asked to print an HTML page (`src/export/pdf.ts`, `pdf-css.ts`; the shell's `print_pdf`).
+It is still in the code, and tested, so the two can be compared; the app no longer calls it. What follows describes it.
 
 - **Tags** for a screen reader (a structure tree, headings, lists, links and figures), the **language** (English) and the **title**, and a **bookmark for each heading**. A picture's alternative text is its
   description with its marks, as everywhere else.

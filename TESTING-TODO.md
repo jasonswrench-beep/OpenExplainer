@@ -54,6 +54,20 @@ No project format changed in this round, so there is no migration to try and `do
 - [ ] **`CLAUDE.md` changed** in three places so it says what is now true: OpenExplainer builds on the shared core by tag (it used to say it ships nothing from OpenStage), the helper depends on the core's capture crates, and a third small Rust part keeps your AI keys (`keys.rs`, named in the AI plan you confirmed on 2026-10-21). Please read them.
 - [ ] **A real run of the whole program.** The new windows were checked by tests and a type check and the front end builds, and the installed alpha 5 was then run by script on 2026-11-16 (the smoke test, rewritten to use the menus: 38 checks passed and the AI model step was skipped because the model is not downloaded; the MCP check: 29 passed; a menu check opened Import a recording's menu item, Send a guide to Studio and AI help, My own key, and Escape closed each). No person has used it yet: open it once and look at **Insert**, **File** and AI help. If **Help, About** shows alpha 4, the install I made went into the Claude app's private AppData store: run the setup yourself.
 
+## The new PDF, on Windows (added 2026-12-06)
+
+The PDF is now written by the suite's own PDF writer on Windows too, not printed by the browser engine (`docs/exports.md`, PDF).
+Its sample book and guide pass veraPDF's PDF/UA-1 check, but **the app's own Export, PDF has not been run with it yet**.
+
+- [ ] **Export, PDF** for a real book (the OpenStage Author book is a good one) and **Guide (PDF)** for one guide. Look at it page by
+  page beside an older PDF of the same book: the title page, the contents and its page numbers, chapter openers, pictures and their
+  callout lines, procedures with their Result lines, boxes, See also, the index, the header and footer words, the page numbers.
+- [ ] **Say what you think of the changes**, which are the writer's, not faults: one font (Source Sans 3) whatever the look says,
+  links and the index give topic numbers but no page numbers, and a guide's picture is always above its words.
+- [ ] **Double-click `Check PDF.bat`** and give it the new PDF, to run veraPDF on what the app really made.
+- [ ] **NVDA**: read the PDF in Acrobat Reader or Edge: headings, lists, picture descriptions, links, and that the header and page
+  numbers are not read on every page.
+
 ## The Mac version (added 2026-12-06)
 
 The Mac version is built and checked on a GitHub Mac (`.github/workflows/mac.yml`): the tests pass there, the capture helper
@@ -79,5 +93,7 @@ macOS 14 or later. On the Mac it is called OpenStage Capture. Tick a line when d
 - [ ] **Import a recording** made by OpenStage Recorder on the Mac.
 - [ ] **VoiceOver**: move through the main window, a capture and the export dialog.
 
-Known gaps on the Mac, not faults: **PDF export is not in the Mac version yet** (the app says so; use Word export, then save as
-PDF from Word or Pages). A project opened from the Finder while the app is already open is not shown until the app is reopened.
+- [ ] **PDF.** Export, PDF for a book with pictures, a procedure, a box and links between topics, and Guide (PDF) for one guide. Open
+  each in Preview: the contents has page numbers, the bookmarks list the headings, the pictures are sharp and not cut off.
+
+Known gaps on the Mac, not faults: a project opened from the Finder while the app is already open is not shown until the app is reopened.

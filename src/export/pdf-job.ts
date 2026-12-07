@@ -1,6 +1,6 @@
-// The part of making a PDF that talks to the app's shell (src-tauri/src/pdf.rs): a folder on this PC to put the page and its pictures in, a request to print the page to a PDF with the
-// browser engine that already shows the app, and clearing the folder away afterwards. Everything about what the page looks like is in src/export/pdf.ts, which needs none of this and
-// is tested on its own.
+// The part of making a PDF that talks to the app's shell (src-tauri/src/pdf.rs): a folder on this PC to put the pictures in, a request to the suite's PDF writer to write the
+// document (src/export/pdf-doc.ts) as a PDF there, and clearing the folder away afterwards. (The older request, to print an HTML page with the browser engine, is still here for
+// comparison; the app no longer uses it. That older page is in src/export/pdf.ts, tested on its own.)
 import { invoke } from "@tauri-apps/api/core";
 import { readBytes, writeBytes } from "../project/disk.ts";
 
@@ -19,8 +19,10 @@ export interface PdfWorkspace {
   readonly page: string;
   /** Puts a file in the folder (text as UTF-8). Pictures are put beside the page, so the page names them by file name only. */
   write(name: string, content: string | Uint8Array): Promise<void>;
-  /** Prints the page to a PDF at `pdf` (a path that ends in .pdf). Rejects with a plain sentence if it cannot. */
+  /** Prints the page to a PDF at `pdf` (a path that ends in .pdf), the older way (Windows only). Rejects with a plain sentence if it cannot. */
   print(pdf: string): Promise<void>;
+  /** Writes a PDF-DOC-1 document as the PDF file `name` in the folder, with the pictures already put there. Rejects with a plain sentence if it cannot. */
+  writePdf(document: string, name: string): Promise<{ pages: number; notes: string[] }>;
   /** The path of a file in the folder. */
   path(name: string): string;
   /** Reads a file in the folder. */
@@ -45,12 +47,20 @@ export async function withPdfWorkspace<T>(use: (workspace: PdfWorkspace) => Prom
   } catch (error) {
     throw new Error(pdfErrorWords(error));
   }
-  const path = (name: string) => `${folder}\\${name}`;
+  // A forward slash joins the names on Windows and on a Mac alike.
+  const path = (name: string) => `${folder}/${name}`;
   const workspace: PdfWorkspace = {
     page: path(PAGE_FILE),
     path,
     write: (name, content) => writeBytes(path(name), typeof content === "string" ? encoder.encode(content) : content),
     read: (name) => readBytes(path(name)),
+    writePdf: async (document, name) => {
+      try {
+        return await invoke<{ pages: number; notes: string[] }>("pdf_write", { folder, document, pdf: path(name) });
+      } catch (error) {
+        throw new Error(pdfErrorWords(error));
+      }
+    },
     print: async (pdf) => {
       try {
         await invoke("print_pdf", { page: path(PAGE_FILE), pdf, options: JSON.stringify(PDF_PRINT_OPTIONS) });

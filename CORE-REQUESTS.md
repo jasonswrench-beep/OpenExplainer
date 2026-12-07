@@ -70,4 +70,7 @@ Once C8's contract is written, OpenExplainer moves its key store and settings on
 
 ## Answered
 
-(none yet)
+- **A PDF writer with no browser engine, for the Mac (2026-12-06).** The core's `openstage-pdf`, format PDF-DOC-1, tag `pdf-v0.2.0`
+  (revision 1.1 added the footer this book needs). OpenExplainer uses it for the PDF on Windows and on a Mac (`docs/exports.md`, PDF).
+  Still wanted from it, in order: the look's choice of fonts (or at least a serif for the body), page numbers after a link and in
+  the index, a guide's picture beside its words, and splitting a long table across pages.

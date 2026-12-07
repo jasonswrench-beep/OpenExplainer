@@ -85,9 +85,12 @@ export async function makeExport(whole: Project, assets: Assets, kind: ExportKin
   if (kind === "pdf") {
     const made = await makeBookPdf(project, flat.flat);
     bytes = made.bytes;
+    notes.push(...made.notes);
     if (!made.numbered) notes.push("The contents list has no page numbers, because the pages of the topics could not be found in the PDF.");
   } else if (kind === "guide-pdf") {
-    bytes = (await makeGuidePdf(project, guide!, flat.flat)).bytes;
+    const made = await makeGuidePdf(project, guide!, flat.flat);
+    bytes = made.bytes;
+    notes.push(...made.notes);
   } else if (guide) {
     bytes = packGuideDocx(project, guide, flat.flat);
   } else if (kind === "epub") {

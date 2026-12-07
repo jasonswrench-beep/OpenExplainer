@@ -50,6 +50,7 @@ fn main() {
             pdf::pdf_workspace,
             pdf::pdf_workspace_remove,
             pdf::print_pdf,
+            pdf::pdf_write,
             launch::launch_file,
             mcp::mcp_ready,
             mcp::mcp_reply,

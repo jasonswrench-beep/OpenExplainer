@@ -1,4 +1,9 @@
-//! Making a PDF from a page of the book or a guide.
+//! Making a PDF of the book or a guide.
+//!
+//! Since 2026-12-06 the PDF is written by the suite's own PDF writer, `openstage-pdf` from openstage-core (`pdf_write` below), on Windows and on a Mac:
+//! the TypeScript (`src/export/pdf-doc.ts`) says what each part of the book is, in reading order, and the writer lays out the pages and tags them for
+//! PDF/UA-1. The older way, below it, printed an HTML page with the browser engine (WebView2) and works on Windows only; it is kept for now so the two
+//! can be compared, and nothing in the app calls it.
 //!
 //! The page itself (its layout, its page numbers, its running header) is written in TypeScript (`src/export/pdf.ts`) as an ordinary web page. This file only
 //! asks the browser engine that already shows the app (WebView2, which is Chromium) to print that page to a PDF, so the PDF has real text, real page breaks,
@@ -38,15 +43,6 @@ pub fn inside_work_root(path: &Path, root: &Path) -> bool {
 /// Makes a fresh folder to put a page and its pictures in, and says where it is.
 #[tauri::command]
 pub fn pdf_workspace() -> Result<String, String> {
-    // On a Mac the PDF cannot be made yet, so the page is told at once, before it writes the book's pages and pictures to a folder for nothing.
-    #[cfg(target_os = "macos")]
-    return Err(NOT_ON_MAC.into());
-    #[cfg(not(target_os = "macos"))]
-    pdf_workspace_make()
-}
-
-#[cfg_attr(target_os = "macos", allow(dead_code))]
-fn pdf_workspace_make() -> Result<String, String> {
     let root = work_root();
     // Anything left by a run that was stopped is cleared out first.
     let _ = std::fs::remove_dir_all(&root);
@@ -66,7 +62,45 @@ pub fn pdf_workspace_remove(path: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Prints the page at `page` (a file inside the work folder) to the PDF at `pdf`, which must be inside the work folder too: the page reads the PDF from
+/// Is `name` a plain file name, with no folder in it? Only such names are read from the work folder for a picture.
+pub fn plain_file_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
+}
+
+/// Writes `document` (a PDF-DOC-1 document, as JSON) as a PDF to `pdf`, inside `folder`, which must be a work folder made by `pdf_workspace`. A picture the
+/// document names is read from that folder by its file name; nothing else on the PC is read. The page reads the PDF back from there and saves it where
+/// the author chose, as before. The answer is `{ pages, notes }`: how many pages, and anything the author should know (such as a character the built-in
+/// fonts cannot show).
+#[tauri::command]
+pub async fn pdf_write(folder: String, document: String, pdf: String) -> Result<Value, String> {
+    let folder = PathBuf::from(folder);
+    if !inside_work_root(&folder, &work_root()) || !folder.is_dir() {
+        return Err("The folder to make the PDF in was not found.".into());
+    }
+    let pdf = PathBuf::from(pdf);
+    if pdf.extension().map(|e| e.to_ascii_lowercase()) != Some("pdf".into()) {
+        return Err("The PDF must be saved with the name ending in .pdf.".into());
+    }
+    if pdf.parent() != Some(folder.as_path()) {
+        return Err("A PDF is made only in its own work folder.".into());
+    }
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return Err("A PDF is already being made. Wait for it to finish.".into());
+    }
+    // Laying out a long book takes a moment, so it is done on a background thread, never the one that draws the window.
+    let result = tauri::async_runtime::spawn_blocking(move || write_in(&folder, &document, &pdf)).await;
+    BUSY.store(false, Ordering::SeqCst);
+    result.map_err(|_| "Making the PDF stopped unexpectedly.".to_string())?
+}
+
+fn write_in(folder: &Path, document: &str, pdf: &Path) -> Result<Value, String> {
+    let pictures = |src: &str| if plain_file_name(src) { std::fs::read(folder.join(src)).ok() } else { None };
+    let written = openstage_pdf::write_json(document, &pictures)?;
+    std::fs::write(pdf, &written.pdf).map_err(|e| format!("The PDF could not be saved: {e}"))?;
+    Ok(serde_json::json!({ "pages": written.pages, "notes": written.notes }))
+}
+
+/// The older way, kept for comparison and not called by the app: prints the page at `page` (a file inside the work folder) to the PDF at `pdf`, which must be inside the work folder too: the page reads the PDF from
 /// there and saves it where the author chose, through the file permissions the save dialog gave it (security review, 2026-11-13). `options` is what
 /// Chromium's Page.printToPDF is asked for, as JSON.
 #[tauri::command]
@@ -95,17 +129,7 @@ pub async fn print_pdf(app: tauri::AppHandle, page: String, pdf: String, options
     result.map_err(|_| "Making the PDF stopped unexpectedly.".to_string())?
 }
 
-/// What a Mac says when a PDF is asked for. The PDF will be written by the program itself, on Windows and on a Mac (decided 2026-12-05), in a later
-/// piece of work; the Word export works on a Mac now.
-#[cfg(target_os = "macos")]
-pub const NOT_ON_MAC: &str = "Making a PDF is not in the Mac version of OpenStage Capture yet. Use the Word export for now: Word, Pages or LibreOffice can save the book as a PDF from there.";
-
-#[cfg(target_os = "macos")]
-fn print(_app: &tauri::AppHandle, _page: &Path, _pdf: &Path, _options: &Value) -> Result<(), String> {
-    Err(NOT_ON_MAC.into())
-}
-
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(windows))]
 fn print(_app: &tauri::AppHandle, _page: &Path, _pdf: &Path, _options: &Value) -> Result<(), String> {
     Err("Making a PDF needs Windows.".into())
 }
@@ -204,5 +228,36 @@ mod tests {
         assert!(!inside_work_root(Path::new("C:\\Temp\\other\\book.html"), root));
         assert!(!inside_work_root(Path::new("C:\\Temp\\openexplainer-pdf\\..\\other\\book.html"), root));
         assert!(!inside_work_root(Path::new("C:\\Temp\\openexplainer-pdf-extra\\book.html"), root));
+    }
+
+    #[test]
+    fn a_picture_is_read_only_by_a_plain_file_name() {
+        assert!(plain_file_name("step-1.png"));
+        assert!(plain_file_name("abc123.jpg"));
+        for name in ["", ".", "..", "../secret.png", "a/b.png", "a\\b.png", "C:x.png", "/etc/passwd"] {
+            assert!(!plain_file_name(name), "{name:?} should be refused");
+        }
+    }
+
+    #[test]
+    fn the_writer_makes_a_pdf_from_a_document() {
+        let json = r#"{"format":"PDF-DOC-1","title":"A test","lang":"en","page":{"width":612,"height":792,"margin":72},
+            "blocks":[{"kind":"heading","level":1,"runs":[{"text":"Hello"}]},{"kind":"paragraph","runs":[{"text":"Words."}]}]}"#;
+        let written = openstage_pdf::write_json(json, &|_: &str| None).expect("written");
+        assert!(written.pdf.starts_with(b"%PDF-"));
+        assert_eq!(written.pages, 1);
+    }
+
+    /// Writes the sample documents that `tests/pdf-doc.test.ts` leaves in the folder named by OE_PDF_SAMPLE (book.json, guide.json and their pictures) as
+    /// book.pdf and guide.pdf beside them, so a PDF/UA checker such as veraPDF can be run on what the app really makes. `Check PDF.bat` does all of it.
+    #[test]
+    #[ignore]
+    fn write_the_sample_documents() {
+        let folder = PathBuf::from(std::env::var("OE_PDF_SAMPLE").expect("OE_PDF_SAMPLE names the folder"));
+        for name in ["book", "guide"] {
+            let json = std::fs::read_to_string(folder.join(format!("{name}.json"))).expect("the sample document");
+            let result = write_in(&folder, &json, &folder.join(format!("{name}.pdf"))).expect("written");
+            println!("{name}.pdf: {result}");
+        }
     }
 }
