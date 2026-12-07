@@ -33,3 +33,6 @@ tools/outside-checks/verapdf/
 # The Mac build's AI program (tools/get-ai-runtime.mjs --mac-arm64) and the capture helper copied in for bundling.
 src-tauri/runtime/llama-mac/
 src-tauri/mac/openexplainer-capture-*
+
+# The capture helper copied in by the Mac scripts (mac/*.command) and the Mac build.
+src-tauri/mac/openexplainer-capture-aarch64-apple-darwin
