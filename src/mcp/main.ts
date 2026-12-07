@@ -20,7 +20,7 @@ import { cleanAiSettings } from "../ai/settings.ts";
 import { Session, type McpFiles, type McpSettings } from "./session.ts";
 import { createTools, INSTRUCTIONS } from "./tools.ts";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 
 const settings: McpSettings = { enabled: false, folder: "", allowWindows: false, allowFullScreen: false };
 
